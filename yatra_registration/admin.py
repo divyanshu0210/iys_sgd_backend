@@ -5,6 +5,7 @@ from userProfile.admin_utils import export_as_excel, format_profile_name
 from .models import *
 from django.urls import path
 from .admin_views import *
+from .ticket_admin_views import preview_train_ticket, create_ticket_journey
 from django.utils import timezone
 from django import forms
 from django.contrib import admin
@@ -362,6 +363,8 @@ class YatraRegistrationAdmin(ActiveYatraAdminMixin, admin.ModelAdmin):
     def get_urls(self):
         urls = super().get_urls()
         custom_urls = [
+            path('bulk-edit/<uuid:yatra_id>/ticket-preview/', self.admin_site.admin_view(preview_train_ticket), name='yatra_ticket_preview'),
+            path('bulk-edit/<uuid:yatra_id>/ticket-journey/', self.admin_site.admin_view(create_ticket_journey), name='yatra_ticket_journey'),
             path(
                 'bulk-edit/<uuid:yatra_id>/',
                 self.admin_site.admin_view(bulk_edit_view),

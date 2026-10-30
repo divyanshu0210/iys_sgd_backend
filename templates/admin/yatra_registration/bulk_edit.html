@@ -6,6 +6,37 @@
 <div class="module">
   <h3>Bulk Edit: {{ yatra.title }} ({{ registrations.count }} devotees)</h3>
 
+  <section style="padding:16px; margin:16px 0; border:1px solid #ccc; border-radius:6px;">
+    <h3>Import train ticket</h3>
+    <p>Upload a text-based IRCTC PDF (up to 5 MB). Review the journey, passenger matches and current seat status before applying. The PDF is not retained; it may be held temporarily during upload.</p>
+    <input id="ticket-file" type="file" accept="application/pdf,.pdf">
+    <button type="button" id="ticket-read">Read ticket</button>
+    <p id="ticket-error" role="alert"></p>
+    <div id="ticket-review" hidden>
+      <p id="ticket-summary"></p>
+      <label>Train number <input id="ticket-train-number" maxlength="5" size="8"></label>
+      <label>Train name <input id="ticket-train-name" maxlength="100"></label>
+      <label>PNR <input id="ticket-pnr" maxlength="10" size="12"></label>
+      <label>Journey: <select id="ticket-journey"><option value="">Choose a journey</option>{% for j in journeys %}<option value="{{ j.id }}">{{ j.type|capfirst }}: {{ j.from_location }} → {{ j.to_location }} ({{ j.start_datetime|date:'d M Y H:i' }}){% if j.mode_of_travel %} — {{ j.mode_of_travel }}{% endif %}{% if j.remarks %} — {{ j.remarks|truncatechars:80 }}{% endif %}</option>{% endfor %}</select></label>
+      <p>Check that the chosen journey matches the ticket; existing journey details will not be changed.</p>
+      <details style="margin:12px 0;">
+        <summary>Create a new Yatra journey</summary>
+        <p>Check the extracted details before creating. Existing journeys are never changed.</p>
+        <label>Type <select id="ticket-type"><option value="">Choose</option><option value="onward">Onward</option><option value="return">Return</option><option value="break">Break</option></select></label>
+        <label>From <input id="ticket-from" maxlength="255"></label>
+        <label>To <input id="ticket-to" maxlength="255"></label>
+        <label>Departure <input id="ticket-start" type="datetime-local"></label>
+        <label>Arrival <input id="ticket-end" type="datetime-local"></label>
+        <button type="button" id="ticket-create-journey">Save new journey</button>
+        <p id="ticket-journey-message" role="status" aria-live="polite"></p>
+      </details>
+      <p>Confirm every passenger match. Unmatched passengers and unconfirmed seats are not applied.</p>
+      <table><thead><tr><th>Ticket passenger</th><th>Current status / seat</th><th>Registered devotee</th></tr></thead><tbody id="ticket-passengers"></tbody></table>
+      <p><button type="button" id="ticket-apply">Apply confirmed matches to rows</button></p>
+      <p id="ticket-apply-message" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+
   <!-- BULK ACTION BAR -->
   <div style="background:#f8f9fa; padding:20px; border:2px solid #007cba; border-radius:10px; margin:20px 0; display:none;" id="bulkActionBar">
     <div style="font-weight:bold; margin-bottom:12px; color:#1e3a5f;">
@@ -122,7 +153,7 @@
             <td>
               <div id="journey_container_{{ reg.id }}">
                 {% for alloc in reg.journey_allocations.all %}
-                  <div class="entry-box" style="margin:5px 0; padding:8px; background:#e8f5e8; border-left:4px solid #28a745; border-radius:4px;">
+                  <div class="entry-box" data-journey-id="{{ alloc.journey_id }}" style="margin:5px 0; padding:8px; background:#e8f5e8; border-left:4px solid #28a745; border-radius:4px;">
                     <strong>{{ alloc.journey.type|capfirst }}: {{ alloc.journey.from_location }} → {{ alloc.journey.to_location }}</strong>
                     <button type="button" class="remove-btn" style="float:right; background:#d63638; color:white; border:none; border-radius:50%; width:20px; height:20px; font-size:12px; cursor:pointer;">×</button>
                     <br>
@@ -134,7 +165,7 @@
                 {% endfor %}
               </div>
 
-              <select onchange="addJourney(this, '{{ reg.id }}')" style="margin-top:8px; width:100%;">
+              <select class="journey-select" onchange="addJourney(this, '{{ reg.id }}')" style="margin-top:8px; width:100%;">
                 <option value="">+ Add Journey</option>
                 {% for j in journeys %}
                   <option value="{{ j.id }}">{{ j.type|capfirst }}: {{ j.from_location }} → {{ j.to_location }}</option>
@@ -174,6 +205,12 @@
 
 <script>
 let hasChanges = false;
+
+function escapeJourneyText(value) {
+  const span = document.createElement('span');
+  span.textContent = value;
+  return span.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 
 function markChanged(row) {
   if (!row.classList.contains('changed')) {
@@ -223,7 +260,7 @@ function addAccommodation(select, regId) {
   div.className = 'entry-box';
   div.style = 'margin:5px 0; padding:8px; background:#f0f8ff; border-left:4px solid #007cba; border-radius:4px;';
   div.innerHTML = `
-    <strong>${name}</strong>
+    <strong>${escapeJourneyText(name)}</strong>
     <button type="button" class="remove-btn" style="float:right; background:#d63638; color:white; border:none; border-radius:50%; width:20px; height:20px; font-size:12px; cursor:pointer;">×</button>
     <br>
     Room: <input name="new_acc_room_${regId}_${uid}" size="8" class="track-change" placeholder="">
@@ -245,8 +282,9 @@ function addJourney(select, regId) {
   const div = document.createElement('div');
   div.className = 'entry-box';
   div.style = 'margin:5px 0; padding:8px; background:#e8f5e8; border-left:4px solid #28a745; border-radius:4px;';
+  div.dataset.journeyId = select.value;
   div.innerHTML = `
-    <strong>${name}</strong>
+    <strong>${escapeJourneyText(name)}</strong>
     <button type="button" class="remove-btn" style="float:right; background:#d63638; color:white; border:none; border-radius:50%; width:20px; height:20px; font-size:12px; cursor:pointer;">×</button>
     <br>
     Vehicle/PNR: <input name="new_veh_${regId}_${uid}" size="14" class="track-change" placeholder="">
@@ -330,10 +368,10 @@ function addAccommodationBulk(regId, accId, room, idx) {
   div.className = 'entry-box';
   div.style = 'margin:5px 0; padding:8px; background:#f0f8ff; border-left:4px solid #007cba; border-radius:4px;';
   div.innerHTML = `
-    <strong>${name}</strong>
+    <strong>${escapeJourneyText(name)}</strong>
     <button type="button" class="remove-btn" style="float:right; background:#d63638; color:white; border:none; border-radius:50%; width:20px; height:20px; font-size:12px; cursor:pointer;">×</button>
     <br>
-    Room: <input name="new_acc_room_${regId}_${uid}" value="${room}" size="8" class="track-change" placeholder="">
+    Room: <input name="new_acc_room_${regId}_${uid}" value="${escapeJourneyText(room)}" size="8" class="track-change" placeholder="">
     Bed:  <input name="new_acc_bed_${regId}_${uid}" size="6" class="track-change">
     <input type="hidden" name="new_acc_id_${regId}_${uid}" value="${accId}">
   `;
@@ -352,11 +390,12 @@ function addJourneyBulk(regId, journeyId, vehicle, idx) {
   const div = document.createElement('div');
   div.className = 'entry-box';
   div.style = 'margin:5px 0; padding:8px; background:#e8f5e8; border-left:4px solid #28a745; border-radius:4px;';
+  div.dataset.journeyId = journeyId;
   div.innerHTML = `
-    <strong>${name}</strong>
+    <strong>${escapeJourneyText(name)}</strong>
     <button type="button" class="remove-btn" style="float:right; background:#d63638; color:white; border:none; border-radius:50%; width:20px; height:20px; font-size:12px; cursor:pointer;">×</button>
     <br>
-    Vehicle/PNR: <input name="new_veh_${regId}_${uid}" value="${vehicle}" size="14" class="track-change" placeholder="">
+    Vehicle/PNR: <input name="new_veh_${regId}_${uid}" value="${escapeJourneyText(vehicle)}" size="14" class="track-change" placeholder="">
     Seat:    <input name="new_seat_${regId}_${uid}" size="6" class="track-change" placeholder="">
     <input type="hidden" name="new_journey_id_${regId}_${uid}" value="${journeyId}">
   `;
@@ -387,5 +426,133 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
   });
 });
 
+</script>
+
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  const error = byId('ticket-error');
+  const csrf = document.querySelector('#bulkForm [name=csrfmiddlewaretoken]').value;
+  let ticket = null;
+  const message = (value, target = error) => { target.textContent = value; };
+  async function post(url, options) {
+    const response = await fetch(url, {method: 'POST', headers: {'X-CSRFToken': csrf, ...(options.headers || {})}, body: options.body});
+    const contentType = response.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await response.json() : {};
+    if (!response.ok) throw new Error(data.error || (response.status === 403 ? 'You do not have permission to perform this action, or your session has expired.' : `The request failed (HTTP ${response.status}).`));
+    if (!contentType.includes('application/json')) throw new Error('Unexpected server response. Check that you are logged in and refresh the page.');
+    return data;
+  }
+  byId('ticket-read').addEventListener('click', async () => {
+    const file = byId('ticket-file').files[0];
+    if (!file) { message('Choose a PDF first.'); return; }
+    byId('ticket-read').disabled = true;
+    byId('ticket-review').hidden = true;
+    ticket = null;
+    message('', byId('ticket-journey-message'));
+    message('', byId('ticket-apply-message'));
+    message('Reading ticket…');
+    try {
+      const body = new FormData(); body.append('ticket', file);
+      ticket = await post('{% url "admin:yatra_ticket_preview" yatra.id %}', {body});
+      byId('ticket-summary').textContent = `Train ${ticket.train_number} ${ticket.train_name} | PNR ${ticket.pnr} | ${ticket.from_location} → ${ticket.to_location} | ${ticket.start_datetime.replace('T', ' ')} to ${ticket.end_datetime.replace('T', ' ')}`;
+      byId('ticket-train-number').value = ticket.train_number;
+      byId('ticket-train-name').value = ticket.train_name;
+      byId('ticket-pnr').value = ticket.pnr;
+      byId('ticket-from').value = ticket.from_location;
+      byId('ticket-to').value = ticket.to_location;
+      byId('ticket-start').value = ticket.start_datetime;
+      byId('ticket-end').value = ticket.end_datetime;
+      byId('ticket-type').value = '';
+      byId('ticket-journey').value = '';
+      const tbody = byId('ticket-passengers'); tbody.replaceChildren();
+      ticket.passengers.forEach(passenger => {
+        const row = document.createElement('tr');
+        const name = document.createElement('td'); name.textContent = passenger.name;
+        const status = document.createElement('td');
+        status.appendChild(document.createTextNode(passenger.seat ? `${passenger.status} Seat: ` : `${passenger.status} — no confirmed seat; will not be applied`));
+        const seat = document.createElement('input'); seat.className = 'ticket-seat'; seat.value = passenger.seat; seat.maxLength = 50; seat.size = 12; seat.disabled = !passenger.seat;
+        if (passenger.seat) status.appendChild(seat);
+        const match = document.createElement('td');
+        const select = document.createElement('select'); select.className = 'ticket-match';
+        select.add(new Option('Do not assign / choose a devotee', ''));
+        ticket.registrations.forEach(reg => select.add(new Option(`${reg.name}${reg.member_id ? ` (${reg.member_id})` : ''}`, reg.id)));
+        if (passenger.suggested_registration) select.value = passenger.suggested_registration;
+        if (!passenger.seat) select.disabled = true;
+        match.appendChild(select); row.append(name, status, match); tbody.appendChild(row);
+      });
+      byId('ticket-review').hidden = false;
+      message('Review every match and journey before applying.');
+    } catch (e) { message(e.message || 'Could not read the ticket.'); }
+    finally { byId('ticket-read').disabled = false; }
+  });
+  byId('ticket-create-journey').addEventListener('click', async () => {
+    if (!ticket) return;
+    const feedback = byId('ticket-journey-message');
+    const type = byId('ticket-type').value;
+    if (!type || !byId('ticket-from').value.trim() || !byId('ticket-to').value.trim() || !byId('ticket-start').value || !byId('ticket-end').value) { message('Choose a journey type and complete all journey fields.', feedback); return; }
+    if (!confirm('Create this new Yatra journey using the reviewed details?')) return;
+    const button = byId('ticket-create-journey'); button.disabled = true;
+    message('Saving journey…', feedback);
+    try {
+      const data = await post('{% url "admin:yatra_ticket_journey" yatra.id %}', {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({type, from_location: byId('ticket-from').value, to_location: byId('ticket-to').value, start_datetime: byId('ticket-start').value, end_datetime: byId('ticket-end').value, train_number: byId('ticket-train-number').value, train_name: byId('ticket-train-name').value})});
+      if (!data.id || !data.label) throw new Error('Journey response was incomplete. Refresh before trying again.');
+      document.querySelectorAll('.journey-select, #bulkJourney, #ticket-journey').forEach(select => select.add(new Option(data.label, data.id)));
+      byId('ticket-journey').value = data.id;
+      message('New journey saved and selected above. Review the passengers, then apply them to the rows.', feedback);
+    } catch (e) { message(e.message || 'Could not create the journey.', feedback); }
+    finally { button.disabled = false; }
+  });
+  byId('ticket-apply').addEventListener('click', () => {
+    if (!ticket) return;
+    const feedback = byId('ticket-apply-message');
+    const journeyId = byId('ticket-journey').value;
+    if (!journeyId) { message('Choose a journey above or save a new one first.', feedback); return; }
+    const pnr = byId('ticket-pnr').value.trim();
+    if (!/^\d{10}$/.test(pnr)) { message('Enter a valid 10-digit PNR above.', feedback); return; }
+    const matches = Array.from(document.querySelectorAll('#ticket-passengers .ticket-match'));
+    const assignments = [];
+    for (let i = 0; i < matches.length; i++) {
+      if (!matches[i].value || !ticket.passengers[i].seat) continue;
+      const seat = matches[i].closest('tr').querySelector('.ticket-seat').value.trim();
+      if (!seat) { message('Enter the seat for every selected passenger.', feedback); return; }
+      if (assignments.some(item => item.registration === matches[i].value)) { message('The same devotee cannot be assigned to multiple passengers on this ticket.', feedback); return; }
+      assignments.push({registration: matches[i].value, seat});
+    }
+    if (!assignments.length) { message('Choose at least one devotee with a confirmed seat in the table above.', feedback); return; }
+    if (assignments.some(item => !document.getElementById(`journey_container_${item.registration}`))) {
+      message('A selected devotee is no longer on this page. Refresh and review the matches again.', feedback); return;
+    }
+    const hasExisting = assignments.some(item => {
+      const container = document.getElementById(`journey_container_${item.registration}`);
+      return container && Array.from(container.children).some(child => child.dataset.journeyId === journeyId);
+    });
+    if (hasExisting && !confirm('Some selected devotees already have this journey. Replace their vehicle/PNR and seat fields?')) return;
+    const label = byId('ticket-journey').selectedOptions[0].textContent;
+    assignments.forEach((item, index) => {
+      const container = document.getElementById(`journey_container_${item.registration}`);
+      if (!container) return;
+      let box = Array.from(container.children).find(child => child.dataset.journeyId === journeyId);
+      if (!box) {
+        const uid = `${journeyId}_${Date.now()}_${index}`;
+        box = document.createElement('div'); box.className = 'entry-box'; box.dataset.journeyId = journeyId;
+        box.style.cssText = 'margin:5px 0; padding:8px; background:#e8f5e8; border-left:4px solid #28a745; border-radius:4px;';
+        const title = document.createElement('strong'); title.textContent = label;
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-btn'; remove.textContent = '×'; remove.style.cssText = 'float:right;background:#d63638;color:white;border:0;border-radius:50%;width:20px;height:20px;';
+        const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = `new_journey_id_${item.registration}_${uid}`; hidden.value = journeyId;
+        const vehicle = document.createElement('input'); vehicle.name = `new_veh_${item.registration}_${uid}`; vehicle.size = 14;
+        const seat = document.createElement('input'); seat.name = `new_seat_${item.registration}_${uid}`; seat.size = 12;
+        box.append(title, remove, document.createElement('br'), document.createTextNode('Vehicle/PNR: '), vehicle, document.createTextNode(' Seat: '), seat, hidden);
+        container.appendChild(box);
+      }
+      const vehicle = box.querySelector('input[name^="veh_"], input[name^="new_veh_"]');
+      const seat = box.querySelector('input[name^="seat_"], input[name^="new_seat_"]');
+      vehicle.value = pnr; seat.value = item.seat;
+      const row = container.closest('.data-row'); row.querySelector('.row-select').checked = true; markChanged(row);
+    });
+    updateSelection();
+    message(`Applied ${assignments.length} passenger(s) to the rows below. Review them and click Save All Changes at the bottom.`, feedback);
+  });
+})();
 </script>
 {% endblock %}
