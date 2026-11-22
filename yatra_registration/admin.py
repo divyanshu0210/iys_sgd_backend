@@ -200,6 +200,8 @@ class YatraRegistrationAdmin(ActiveYatraAdminMixin, admin.ModelAdmin):
         'registered_by_display',
         'registered_for_bace',
         'registered_for_mobile',
+        'registered_for_aadhar', 
+        'registered_for_age',
         'mentor_full_name',
         'registration_status',
         'registration_phase',
@@ -271,6 +273,24 @@ class YatraRegistrationAdmin(ActiveYatraAdminMixin, admin.ModelAdmin):
     @admin.display(description='Mobile no.', ordering='registered_for__mobile', empty_value='—')
     def registered_for_mobile(self, obj):
         return obj.registered_for.mobile or None
+
+    @admin.display(description='Aadhar no.', ordering='registered_for__aadhar_card_no', empty_value='—')
+    def registered_for_aadhar(self, obj):
+        profile = obj.registered_for
+        if not profile:
+            return None
+        return profile.aadhar_card_no or None
+
+
+    @admin.display(description='Age', ordering='registered_for__dob', empty_value='—')
+    def registered_for_age(self, obj):
+        profile = obj.registered_for
+        if not profile or not profile.dob:
+            return None
+        today = timezone.localdate()
+        dob = profile.dob
+        age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+        return age
 
     @admin.display(description="Phase", ordering='phase__name')
     def registration_phase(self, obj):
