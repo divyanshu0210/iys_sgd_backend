@@ -1,7 +1,7 @@
 from unittest.mock import Mock, patch
 
 import requests
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from .railkit import (
     RailKitAPIError,
@@ -9,7 +9,9 @@ from .railkit import (
     RailKitUnavailableError,
     RailKitValidationError,
     check_pnr_status,
+    get_train_info,
 )
+from yatra_registration.models import RailwayTrainInfo
 
 
 @override_settings(
@@ -59,3 +61,27 @@ class RailKitPNRStatusTests(SimpleTestCase):
     def test_maps_request_failures(self, get):
         with self.assertRaises(RailKitUnavailableError):
             check_pnr_status("1234567890")
+
+
+@override_settings(RAILKIT_API_KEY="test-key", RAILKIT_API_BASE_URL="https://railkit.test")
+class RailKitTrainInfoCacheTests(TestCase):
+    @patch("helpers.railkit.requests.get")
+    def test_stores_response_and_reuses_it_without_an_api_key(self, get):
+        payload = {"success": True, "data": {"trainInfo": {"train_no": "11019"}, "route": [{"stnCode": "LNL"}]}}
+        get.return_value = Mock(ok=True, status_code=200, json=Mock(return_value=payload))
+        self.assertEqual(get_train_info("11019"), payload)
+        with override_settings(RAILKIT_API_KEY=""):
+            self.assertEqual(get_train_info("11019"), payload)
+        get.assert_called_once()
+        self.assertEqual(RailwayTrainInfo.objects.get(pk="11019").response, payload)
+
+    @patch("helpers.railkit.requests.get")
+    def test_invalid_responses_are_not_cached_and_can_be_retried(self, get):
+        invalid = {"success": True, "data": {"route": []}}
+        valid = {"success": True, "data": {"trainInfo": {"train_no": "11019"}, "route": [{"stnCode": "LNL"}]}}
+        get.side_effect = [Mock(ok=True, status_code=200, json=Mock(return_value=invalid)), Mock(ok=True, status_code=200, json=Mock(return_value=valid))]
+        with self.assertRaises(RailKitAPIError):
+            get_train_info("11019")
+        self.assertFalse(RailwayTrainInfo.objects.exists())
+        self.assertEqual(get_train_info("11019"), valid)
+        self.assertEqual(get.call_count, 2)

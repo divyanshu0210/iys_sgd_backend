@@ -66,12 +66,74 @@
   .ticket-row-match-actions { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .ticket-row-match-actions button { font-size:11px; padding:5px 8px; }
   .ticket-row-match-message { display:block; margin-top:4px; color:var(--body-quiet-color, #666); font-size:11px; }
-  .ticket-pool { position:fixed; z-index:100; top:0px; right:0px; bottom:8px; width:var(--saved-ticket-width); box-sizing:border-box; margin:0; padding:12px; overflow:auto; background:var(--body-bg, #fff); border:1px solid var(--border-color, #ddd); border-radius:6px; box-shadow:0 2px 10px #0002; }
+  .ticket-sidebar { position:fixed; z-index:100; top:0; right:0; bottom:8px; width:var(--saved-ticket-width); box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; background:var(--body-bg, #fff); border:1px solid var(--border-color, #ddd); border-radius:6px; box-shadow:0 2px 10px #0002; }
+  .ticket-pool { flex:1 1 auto; min-height:80px; box-sizing:border-box; margin:0; padding:12px; overflow:auto; }
+  .sidebar-bulk-actions { display:none; flex:0 1 var(--sidebar-bulk-height, auto); min-height:0; max-height:calc(100% - 104px); box-sizing:border-box; overflow:auto; padding:9px 12px; background:var(--body-bg, #fff); }
+  .sidebar-bulk-heading { margin-bottom:7px; font-size:12px; font-weight:700; }
+  .sidebar-bulk-fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap:6px; align-items:start; }
+  .sidebar-bulk-fields select, .sidebar-bulk-fields input { box-sizing:border-box; width:100%; min-width:0; }
+  .sidebar-bulk-fields label { display:block; margin-bottom:3px; font-weight:600; }
+  .sidebar-bulk-optional { margin-top:5px; display:none; }
+  .sidebar-bulk-apply { margin-top:7px; }
+  .sidebar-management { flex:0 1 auto; min-height:0; max-height:40%; overflow:auto; padding:10px 12px; border-top:1px solid var(--border-color, #ddd); color:var(--body-fg); }
+  .sidebar-management summary { cursor:pointer; font-weight:700; font-size:13px; }
+  .sidebar-management-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:9px 0; }
+  .sidebar-management-actions button, .sidebar-custom-value button, .sidebar-new-values button { padding:6px 10px; }
+  .sidebar-management-types { padding:8px; margin:10px 0; background:var(--darkened-bg); border:1px solid var(--hairline-color); }
+  .sidebar-management-types button[aria-pressed="true"] { background:var(--primary); color:var(--header-link-color, #fff); }
+  .sidebar-management-select { box-sizing:border-box; width:100%; min-width:0; }
+  .sidebar-management .module { margin:10px 0 0; border:1px solid var(--hairline-color); background:var(--body-bg); }
+  .sidebar-management .module h2 { margin:0; padding:8px 10px; background:var(--primary); color:var(--header-link-color, #fff); font-size:12px; font-weight:400; }
+  .sidebar-management-fields .form-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px; padding:8px 10px; border-bottom:1px solid var(--hairline-color); }
+  .sidebar-management-fields .form-row > label { flex:0 0 115px; width:auto; padding:0; font-size:12px; }
+  .sidebar-management-fields .form-row > input:not([type="checkbox"]), .sidebar-management-fields .form-row > select, .sidebar-management-fields .form-row > textarea { flex:1 1 150px; box-sizing:border-box; width:100%; min-width:0; }
+  .sidebar-management-fields textarea { min-height:55px; resize:vertical; }
+  .sidebar-management-message { margin:6px 0; color:var(--error-fg, #ba2121); font-size:12px; }
+  .sidebar-custom-values { margin:10px 0; }
+  .sidebar-custom-value { display:flex; align-items:center; gap:6px; padding:7px 10px; border-bottom:1px solid var(--hairline-color); }
+  .sidebar-custom-value span { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .sidebar-custom-values > button, .sidebar-new-values > button { margin:8px 10px; }
+  .sidebar-new-values { margin:10px; }
+  .sidebar-new-values .sidebar-custom-value input { flex:1; min-width:0; }
+  .sidebar-management .submit-row { display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; margin:0; padding:8px 10px; }
+  .ticket-stats-divider { flex:0 0 12px; position:relative; cursor:row-resize; touch-action:none; border-top:1px solid var(--border-color, #ddd); border-bottom:1px solid var(--border-color, #ddd); background:var(--darkened-bg, #f5f5f5); }
+  .ticket-stats-divider::after { content:''; position:absolute; top:4px; left:50%; transform:translateX(-50%); width:42px; height:3px; border-radius:2px; background:var(--body-quiet-color, #888); }
+  .ticket-stats-divider:hover::after, .ticket-stats-divider:focus-visible::after { background:var(--primary, #417690); }
+  .ticket-stats-divider[hidden] { display:none; }
+  .ticket-stats { flex:0 1 var(--ticket-stats-height, auto); min-height:0; max-height:calc(100% - 92px); box-sizing:border-box; padding:9px; overflow:auto; }
+  .ticket-stats h4 { margin:0 0 4px; font-size:12px; line-height:1.3; }
+  .ticket-stats-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 8px; margin-bottom:4px; }
+  .ticket-stats-heading h4 { margin:0; }
+  .ticket-stats-section + .ticket-stats-section { margin-top:9px; }
+  .ticket-stats-note { margin:0 0 5px; color:var(--body-quiet-color, #666); font-size:11px; line-height:1.3; }
+  .ticket-stats-grid { display:grid; grid-template-columns:repeat(12, minmax(0, 1fr)); gap:4px; }
+  .ticket-stat { grid-column:span 3; }
+  .ticket-stat:nth-child(n+5) { grid-column:span 4; }
+  .ticket-stats-grid.is-linked .ticket-stat:nth-child(-n+3) { grid-column:span 4; }
+  .ticket-stat { display:flex; align-items:baseline; gap:6px; min-width:0; padding:4px 6px; border-left:3px solid #5597c0; border-radius:3px; background:var(--darkened-bg, #f8f8f8); }
+  .ticket-stat strong { flex:none; color:var(--body-fg, #333); font-size:14px; line-height:1.2; }
+  .ticket-stat span { color:var(--body-quiet-color, #666); font-size:11px; line-height:1.2; }
+  .ticket-stat:nth-child(2), .ticket-stat:nth-child(6) { border-left-color:#46a46c; }
+  .ticket-stat:nth-child(3), .ticket-stat:nth-child(4), .ticket-stat:nth-child(7) { border-left-color:#d49632; }
+  .ticket-stat[data-status-stat="confirmed"] { border-left-color:#46a46c; }
+  .ticket-stat[data-status-stat="rac"] { border-left-color:#5597c0; }
+  .ticket-stat[data-status-stat="waiting"] { border-left-color:#d49632; }
+  .ticket-stat[data-status-stat="unknown"] { grid-column:span 12; }
+  .ticket-stat[data-confirmation-summary] { grid-column:span 6; }
+  .ticket-stat[data-confirmation-summary="full"] { border-left-color:#46a46c; }
+  .ticket-stat[data-confirmation-summary="partial"] { border-left-color:#d49632; }
+  .ticket-stat[hidden] { display:none; }
+  .ticket-progress-group { display:grid; grid-template-columns:minmax(90px, 1fr) minmax(0, 3fr); gap:5px; align-items:stretch; }
+  .ticket-progress-group + .ticket-progress-group { margin-top:8px; }
+  .ticket-progress-group h5 { display:flex; align-items:center; margin:0; padding:5px 7px; border-left:3px solid #5597c0; border-radius:3px; background:var(--darkened-bg, #f8f8f8); font-size:11px; line-height:1.3; overflow-wrap:anywhere; }
+  .ticket-coverage-groups { display:grid; gap:4px; font-size:11px; color:var(--body-quiet-color, #666); }
+  .ticket-coverage-group { padding:5px 7px; border-left:3px solid #5597c0; border-radius:3px; background:var(--darkened-bg, #f8f8f8); color:var(--body-fg, #333); font-size:11px; font-weight:600; line-height:1.3; overflow-wrap:anywhere; }
+  .ticket-registration-total { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border:1px solid #8c70bb; border-radius:999px; background:var(--darkened-bg, #f8f8f8); color:var(--body-fg, #333); font-size:11px; font-weight:600; line-height:1.3; }
+  #ticket-accommodation-coverage .ticket-coverage-group { border-left-color:#46a46c; }
   .ticket-pool-resizer { position:fixed; z-index:1001; top:8px; bottom:8px; right:calc(var(--saved-ticket-width) + 4px); width:8px; cursor:col-resize; touch-action:none; pointer-events:none; }
   .ticket-pool-resizer::after { content:'⋮'; position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); display:flex; align-items:center; justify-content:center; width:16px; height:32px; border:1px solid var(--border-color, #ddd); border-radius:8px; background:var(--body-bg, #fff); color:var(--body-quiet-color, #777); font-size:16px; line-height:1; box-shadow:0 1px 4px #0002; pointer-events:auto; }
   .ticket-pool-resizer:hover::after, .ticket-pool-resizer:focus-visible::after { border-color:var(--primary, #417690); color:var(--primary, #417690); }
   .ticket-pool-resizer:focus-visible { outline:none; }
-  .ticket-pool:not([open]) { bottom:auto; }
   .ticket-pool summary { cursor:pointer; font-size:15px; font-weight:700; }
   .ticket-pool-count { color:var(--link-fg, #417690); }
   .ticket-pool-list { display:grid; gap:7px; margin:10px 0; }
@@ -90,6 +152,8 @@
   .ticket-pool-unassigned.is-complete { border-left-color:#399a61; font-weight:400; }
   .ticket-pool-download { display:inline-flex; flex:none; align-items:center; justify-content:center; width:20px; height:20px; border:1px solid var(--border-color, #ddd); border-radius:5px; color:var(--link-fg, #417690); font-size:15px; line-height:1; text-decoration:none; }
   .ticket-pool-download:hover, .ticket-pool-download:focus-visible { border-color:var(--link-fg, #417690); background:var(--darkened-bg, #f5f5f5); }
+  .ticket-pool-delete { display:inline-flex; flex:none; align-items:center; justify-content:center; width:20px; height:20px; padding:0; border:1px solid var(--border-color, #ddd); border-radius:5px; background:transparent; color:#ba3034; font-size:15px; line-height:1; cursor:pointer; }
+  .ticket-pool-delete:hover, .ticket-pool-delete:focus-visible { border-color:#ba3034; background:var(--darkened-bg, #f5f5f5); }
   .ticket-group-row th { background:var(--darkened-bg, #f4f4f4); text-align:left; padding:11px 12px; border-left:3px solid var(--primary, #417690); font-size:13px; }
   .ticket-feedback { margin:10px 0 0; }
   .ticket-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
@@ -125,6 +189,7 @@
   .bulk-save-dock { position:fixed; left:0; right:calc(var(--saved-ticket-width) + 8px); bottom:0; z-index:99; display:flex; justify-content:flex-end; align-items:center; min-height:64px; box-sizing:border-box; padding:8px 32px 8px 16px; background:var(--body-bg, #fff); border-top:1px solid var(--border-color, #ddd); box-shadow:0 -2px 10px #0002; }
   .bulk-save-dock button { font-size:14px; padding:12px 20px; color:#fff; border:0; border-radius:7px; box-shadow:0 3px 12px #0004; }
   .bulk-table { width:100%; min-width:850px; font-size:13px; border-collapse:collapse; }
+  .bulk-table .data-row > td:nth-child(-n+3) { cursor:pointer; }
   .bulk-table .bulk-select-column { width:36px; }
   .bulk-table .bulk-number-column { width:42px; }
   .bulk-table .bulk-name-column { width:180px; }
@@ -134,7 +199,7 @@
   .bulk-table-scrollbar[hidden] { display:none; }
   .bulk-table-scrollbar-track { height:1px; }
   #bulkForm { padding-bottom:80px; }
-  @media (max-width:1000px) { .bulk-edit-main { margin-right:0; } .ticket-pool { position:static; width:auto; margin:16px; max-height:50vh; box-shadow:none; } .ticket-pool-resizer { display:none; } .change-map { right:14px; } .bulk-save-dock { right:0; padding-right:28px; } }
+  @media (max-width:1000px) { .bulk-edit-main { margin-right:0; } .ticket-sidebar { position:static; width:auto; height:70vh; margin:16px; box-shadow:none; } .ticket-pool-resizer { display:none; } .change-map { right:14px; } .bulk-save-dock { right:0; padding-right:28px; } }
   @media (max-width:650px) { .ticket-import-header, .ticket-step { padding:16px; } .ticket-fields label { width:100%; } }
 </style>
 <div class="module bulk-edit-main">
@@ -200,53 +265,50 @@
       <p id="ticket-apply-message" class="ticket-feedback" role="status" aria-live="polite"></p>
       </div>
     </div>
-    </div><details id="saved-ticket-pool" class="ticket-pool" open><summary>Saved tickets and unassigned pool <span class="ticket-pool-count"></span></summary>
+    </div><aside id="ticket-sidebar" class="ticket-sidebar"><details id="saved-ticket-pool" class="ticket-pool" open><summary>Saved tickets and unassigned pool <span class="ticket-pool-count"></span></summary>
       <p class="ticket-hint">Select tickets to review. Passenger selections are previews until saved.</p>
       <div class="ticket-pool-list" data-pool-list></div><button type="button" class="ticket-pool-open">Review selected tickets</button><span class="ticket-pool-message" role="status"></span>
-    </details></div>
-  </section>
-  <div id="ticket-pool-resizer" class="ticket-pool-resizer" role="separator" aria-label="Resize saved-ticket panel" aria-controls="saved-ticket-pool" aria-orientation="vertical" aria-valuemin="300" aria-valuemax="900" tabindex="0" title="Drag to resize saved tickets"></div>
-  <aside id="changed-row-map" class="change-map" hidden tabindex="0" aria-label="Page scroll indicator and changed devotee rows"><div class="change-map-thumb" aria-hidden="true"></div><div id="changed-row-marks"></div></aside>
-
+    </details>
+  <div id="bulk-actions-divider" class="ticket-stats-divider" role="separator" aria-label="Resize bulk actions" aria-controls="bulkActionBar" aria-orientation="horizontal" tabindex="0" title="Drag to resize bulk actions" hidden></div>
   <!-- BULK ACTION BAR -->
-  <div style="background:#f8f9fa; padding:20px; border:2px solid #007cba; border-radius:10px; margin:20px 0; display:none;" id="bulkActionBar">
-    <div style="font-weight:bold; margin-bottom:12px; color:#1e3a5f;">
+  <div class="sidebar-bulk-actions" id="bulkActionBar">
+    <div class="sidebar-bulk-heading">
       <span id="selectedCount">0</span> devotees selected → Apply:
     </div>
 
-    <div style="display:flex; flex-wrap:wrap; gap:15px; align-items:center;">
+    <div class="sidebar-bulk-fields">
 
       <!-- Accommodation -->
       <div>
-        <select id="bulkAccommodation" style="padding:8px; min-width:200px;min-height: 40px;">
+        <select id="bulkAccommodation">
           <option value="">Assign Accommodation...</option>
           {% for acc in accommodations %}
             <option value="{{ acc.id }}">{{ acc.place_name }}</option>
           {% endfor %}
         </select>
-        <div id="bulkRoomWrapper" style="margin-top:8px; display:none;">
-          <input type="text" id="bulkRoom" placeholder="Room Number (optional)" style="padding:6px; width:140px;">
+        <div id="bulkRoomWrapper" class="sidebar-bulk-optional">
+          <input type="text" id="bulkRoom" placeholder="Room Number (optional)">
         </div>
       </div>
 
       <!-- Journey -->
       <div>
-        <select id="bulkJourney" style="padding:8px; min-width:220px;min-height: 40px;">
+        <select id="bulkJourney">
           <option value="">Assign Journey...</option>
           {% for j in journeys %}
             <option value="{{ j.id }}">{{ j.type|capfirst }}: {{ j.from_location }} → {{ j.to_location }}</option>
           {% endfor %}
         </select>
-        <div id="bulkVehicleWrapper" style="margin-top:8px; display:none;">
-          <input type="text" id="bulkVehicle" placeholder="Vehicle/PNR Number (optional)" style="padding:6px; width:180px;">
+        <div id="bulkVehicleWrapper" class="sidebar-bulk-optional">
+          <input type="text" id="bulkVehicle" placeholder="Vehicle/PNR Number (optional)">
         </div>
       </div>
 
       <!-- Custom Fields -->
       {% for cf in custom_fields %}
         <div>
-          <label style="display:block; font-weight:600; color:#1e3a5f;">{{ cf.field_name }}</label>
-          <select class="bulk-custom-field" data-field-id="{{ cf.id }}" style="padding:8px; min-width:180px;min-height: 40px;">
+          <label>{{ cf.field_name }}</label>
+          <select class="bulk-custom-field" data-field-id="{{ cf.id }}">
             <option value="">-- No Change --</option>
             {% for val in cf.values.all %}
               <option value="{{ val.id }}">{{ val.value }}</option>
@@ -255,13 +317,70 @@
         </div>
       {% endfor %}
 
-      <div style="margin-top:20px;">
-        <button type="button" onclick="applyBulkActions()" style="background:#007cba; color:white; padding:10px 24px; border:none; border-radius:6px; font-size:16px; cursor:pointer;">
-          Apply to Selected
-        </button>
-      </div>
     </div>
+    <button type="button" class="sidebar-bulk-apply" onclick="applyBulkActions()">Apply to Selected</button>
   </div>
+    <details id="sidebar-management" class="sidebar-management">
+      <summary>Manage journeys, accommodation &amp; custom fields</summary>
+      <div class="sidebar-management-actions sidebar-management-types" aria-label="Choose what to manage">
+        <button type="button" data-manage-kind="journey" aria-pressed="false">Journeys</button>
+        <button type="button" data-manage-kind="accommodation" aria-pressed="false">Accommodation</button>
+        <button type="button" data-manage-kind="customfield" aria-pressed="false">Custom fields</button>
+      </div>
+      <div id="sidebar-management-content" hidden>
+        <select id="sidebar-management-select" class="sidebar-management-select" aria-label="Select an item to manage"></select>
+        <div class="sidebar-management-actions">
+          <button type="button" id="sidebar-management-add">Add</button>
+          <button type="button" id="sidebar-management-edit">Edit</button>
+          <button type="button" id="sidebar-management-delete">Delete</button>
+        </div>
+        <div id="sidebar-custom-values" class="sidebar-custom-values module" hidden>
+          <h2>Values</h2>
+          <div id="sidebar-custom-values-list"></div>
+          <button type="button" id="sidebar-custom-value-add">Add value</button>
+        </div>
+        <div id="sidebar-management-editor" class="module" hidden>
+          <h2 id="sidebar-management-editor-title"></h2>
+          <div id="sidebar-management-fields" class="sidebar-management-fields"></div>
+          <div class="submit-row"><button type="button" id="sidebar-management-cancel">Cancel</button><button type="button" id="sidebar-management-save" class="default">Save</button></div>
+        </div>
+      </div>
+      <p id="sidebar-management-message" class="sidebar-management-message" role="status" aria-live="polite"></p>
+    </details>
+    <div id="ticket-stats-divider" class="ticket-stats-divider" role="separator" aria-label="Resize ticket statistics" aria-controls="ticket-stats" aria-orientation="horizontal" tabindex="0" title="Drag to resize statistics"></div>
+    <section id="ticket-stats" class="ticket-stats" aria-label="Assignment overview">
+      <div class="ticket-stats-section">
+        <div class="ticket-stats-heading">
+          <h4 id="ticket-stats-title">Ticket progress <span id="ticket-journey-count"></span></h4>
+          <span class="ticket-registration-total">Total registrations: <strong>{{ registrations.count }}</strong></span>
+        </div>
+        <p id="ticket-stats-note" class="ticket-stats-note" role="status" hidden></p>
+        <div id="ticket-progress-groups"></div>
+        <template id="ticket-progress-template"><div class="ticket-stats-grid">
+          <div class="ticket-stat"><strong data-ticket-stat="tickets">—</strong><span>Tickets saved</span></div>
+          <div class="ticket-stat"><strong data-ticket-stat="complete">—</strong><span>Fully matched</span></div>
+          <div class="ticket-stat"><strong data-ticket-stat="needs_matching">—</strong><span>Partially matched</span></div>
+          <div class="ticket-stat"><strong data-ticket-stat="unlinked">—</strong><span>Tickets needing a journey</span></div>
+          <div class="ticket-stat"><strong data-ticket-stat="passengers">—</strong><span>Total Booking</span></div>
+          <div class="ticket-stat"><strong data-ticket-stat="assigned">—</strong><span>Allocated</span></div>
+          <div class="ticket-stat"><strong data-ticket-stat="unassigned">—</strong><span>Empty</span></div>
+          <div class="ticket-stat" data-status-stat="confirmed"><strong data-ticket-stat="confirmed">—</strong><span>CNF</span></div>
+          <div class="ticket-stat" data-status-stat="rac"><strong data-ticket-stat="rac">—</strong><span>RAC</span></div>
+          <div class="ticket-stat" data-status-stat="waiting"><strong data-ticket-stat="waiting">—</strong><span>Waiting</span></div>
+          <div class="ticket-stat" data-status-stat="unknown" hidden><strong data-ticket-stat="unknown">—</strong><span>Other or unknown status</span></div>
+          <div class="ticket-stat" data-confirmation-summary="full"><strong data-ticket-stat="fully_confirmed">—</strong><span>Devotees Journey fully CNF</span></div>
+          <div class="ticket-stat" data-confirmation-summary="partial"><strong data-ticket-stat="partial_confirmed">—</strong><span>Partially confirmed</span></div>
+        </div></template>
+      </div>
+      <div class="ticket-stats-section">
+        <h4>Accommodation: assigned devotees</h4>
+        <div id="ticket-accommodation-coverage" class="ticket-coverage-groups"></div>
+      </div>
+    </section></aside></div>
+  </section>
+  <div id="ticket-pool-resizer" class="ticket-pool-resizer" role="separator" aria-label="Resize saved-ticket panel" aria-controls="ticket-sidebar" aria-orientation="vertical" aria-valuemin="300" aria-valuemax="900" tabindex="0" title="Drag to resize saved tickets"></div>
+  <aside id="changed-row-map" class="change-map" hidden tabindex="0" aria-label="Page scroll indicator and changed devotee rows"><div class="change-map-thumb" aria-hidden="true"></div><div id="changed-row-marks"></div></aside>
+
 
   <form method="post" id="bulkForm">
     {% csrf_token %}
@@ -390,7 +509,7 @@ const originalBulkRows = new Map(Array.from(document.querySelectorAll('.data-row
 
 (() => {
   const divider = document.getElementById('ticket-pool-resizer');
-  const panel = document.querySelector('.ticket-pool');
+  const panel = document.getElementById('ticket-sidebar');
   const storageKey = 'bulk-edit-saved-ticket-width';
   const limits = () => ({min:300, max:Math.min(900, Math.floor(window.innerWidth * .65))});
   function setWidth(width, persist = false) {
@@ -429,6 +548,78 @@ const originalBulkRows = new Map(Array.from(document.querySelectorAll('.data-row
     const {min, max} = limits();
     divider.setAttribute('aria-valuemax', String(max));
     if (width < min || width > max) setWidth(width);
+  });
+})();
+
+(() => {
+  const sidebar = document.getElementById('ticket-sidebar');
+  const divider = document.getElementById('bulk-actions-divider');
+  const panel = document.getElementById('bulkActionBar');
+  const stats = document.getElementById('ticket-stats');
+  const storageKey = 'bulk-edit-bulk-actions-height';
+  function setHeight(value, persist = false) {
+    const max = Math.max(60, sidebar.clientHeight - stats.getBoundingClientRect().height - 104);
+    const height = Math.round(Math.max(60, Math.min(max, value)));
+    sidebar.style.setProperty('--sidebar-bulk-height', `${height}px`);
+    divider.setAttribute('aria-valuemin', '60');
+    divider.setAttribute('aria-valuemax', String(max));
+    divider.setAttribute('aria-valuenow', String(height));
+    if (persist) { try { localStorage.setItem(storageKey, String(height)); } catch (_) {} }
+  }
+  try {
+    const savedHeight = Number(localStorage.getItem(storageKey));
+    if (savedHeight > 0) sidebar.style.setProperty('--sidebar-bulk-height', `${savedHeight}px`);
+  } catch (_) {}
+  divider.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault(); divider.setPointerCapture(event.pointerId);
+  });
+  divider.addEventListener('pointermove', event => {
+    if (divider.hasPointerCapture(event.pointerId)) setHeight(panel.getBoundingClientRect().bottom - event.clientY);
+  });
+  divider.addEventListener('pointerup', event => {
+    if (divider.hasPointerCapture(event.pointerId)) { setHeight(panel.getBoundingClientRect().bottom - event.clientY, true); divider.releasePointerCapture(event.pointerId); }
+  });
+  divider.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault(); setHeight(panel.getBoundingClientRect().height + (event.key === 'ArrowUp' ? 20 : -20), true);
+  });
+})();
+
+(() => {
+  const sidebar = document.getElementById('ticket-sidebar');
+  const divider = document.getElementById('ticket-stats-divider');
+  const stats = document.getElementById('ticket-stats');
+  const storageKey = 'bulk-edit-ticket-stats-height';
+  function setHeight(value, persist = false) {
+    const max = Math.max(120, Math.floor(sidebar.clientHeight - 120));
+    const height = Math.round(Math.max(120, Math.min(max, value)));
+    sidebar.style.setProperty('--ticket-stats-height', `${height}px`);
+    divider.setAttribute('aria-valuemin', '120');
+    divider.setAttribute('aria-valuemax', String(max));
+    divider.setAttribute('aria-valuenow', String(height));
+    if (persist) { try { localStorage.setItem(storageKey, String(height)); } catch (_) {} }
+  }
+  try {
+    const savedHeight = Number(localStorage.getItem(storageKey));
+    if (savedHeight > 0) setHeight(savedHeight);
+  } catch (_) {}
+  divider.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault(); divider.setPointerCapture(event.pointerId);
+  });
+  divider.addEventListener('pointermove', event => {
+    if (divider.hasPointerCapture(event.pointerId)) setHeight(sidebar.getBoundingClientRect().bottom - event.clientY);
+  });
+  divider.addEventListener('pointerup', event => {
+    if (divider.hasPointerCapture(event.pointerId)) { setHeight(sidebar.getBoundingClientRect().bottom - event.clientY, true); divider.releasePointerCapture(event.pointerId); }
+  });
+  divider.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault(); setHeight(stats.getBoundingClientRect().height + (event.key === 'ArrowUp' ? 20 : -20), true);
+  });
+  window.addEventListener('resize', () => {
+    if (sidebar.style.getPropertyValue('--ticket-stats-height')) setHeight(stats.getBoundingClientRect().height);
   });
 })();
 
@@ -703,6 +894,16 @@ document.getElementById('bulkJourney').addEventListener('change', function() {
 });
 
 // Bulk selection
+document.getElementById('bulk-table').addEventListener('click', function(event) {
+  const cell = event.target.closest('td');
+  const row = cell?.parentElement;
+  if (!row?.classList.contains('data-row') || cell.cellIndex > 2 || event.target.closest('input, button, a, select, textarea, label')) return;
+  if (window.getSelection()?.toString()) return;
+  const checkbox = row.querySelector('.row-select');
+  if (!checkbox || checkbox.disabled) return;
+  checkbox.checked = !checkbox.checked;
+  checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+});
 document.getElementById('selectAll').addEventListener('change', function() {
   document.querySelectorAll('.row-select').forEach(cb => cb.checked = this.checked);
   updateSelection();
@@ -712,6 +913,7 @@ function updateSelection() {
   const count = document.querySelectorAll('.row-select:checked').length;
   document.getElementById('selectedCount').textContent = count;
   document.getElementById('bulkActionBar').style.display = count > 0 ? 'block' : 'none';
+  document.getElementById('bulk-actions-divider').hidden = count === 0;
 }
 
 
@@ -832,13 +1034,200 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
   const byId = id => document.getElementById(id);
   const error = byId('ticket-error');
   const csrf = document.querySelector('#bulkForm [name=csrfmiddlewaretoken]').value;
+  const managerPermissions = {
+    journey: {add: '{{ perms.yatra.add_yatrajourney|yesno:"true,false" }}' === 'true', change: '{{ perms.yatra.change_yatrajourney|yesno:"true,false" }}' === 'true', delete: '{{ perms.yatra.delete_yatrajourney|yesno:"true,false" }}' === 'true'},
+    accommodation: {add: '{{ perms.yatra.add_yatraaccommodation|yesno:"true,false" }}' === 'true', change: '{{ perms.yatra.change_yatraaccommodation|yesno:"true,false" }}' === 'true', delete: '{{ perms.yatra.delete_yatraaccommodation|yesno:"true,false" }}' === 'true'},
+    customfield: {add: '{{ perms.yatra.add_yatracustomfield|yesno:"true,false" }}' === 'true', change: '{{ perms.yatra.change_yatracustomfield|yesno:"true,false" }}' === 'true', delete: '{{ perms.yatra.delete_yatracustomfield|yesno:"true,false" }}' === 'true'},
+    customvalue: {add: '{{ perms.yatra.add_yatracustomfieldvalue|yesno:"true,false" }}' === 'true', change: '{{ perms.yatra.change_yatracustomfieldvalue|yesno:"true,false" }}' === 'true', delete: '{{ perms.yatra.delete_yatracustomfieldvalue|yesno:"true,false" }}' === 'true'},
+  };
   let ticket = null;
   let tickets = [];
+  (() => {
+    const messageNode = byId('sidebar-management-message');
+    const select = byId('sidebar-management-select');
+    const editor = byId('sidebar-management-editor');
+    const fieldsNode = byId('sidebar-management-fields');
+    const definitions = {
+      journey: [['type', 'Type', 'choice'], ['from_location', 'From', 'text'], ['to_location', 'To', 'text'], ['start_datetime', 'Departure', 'datetime-local'], ['end_datetime', 'Arrival', 'datetime-local'], ['mode_of_travel', 'Mode of travel', 'text'], ['remarks', 'Remarks', 'textarea']],
+      accommodation: [['place_name', 'Place', 'text'], ['address', 'Address', 'textarea'], ['checkin_datetime', 'Check-in', 'datetime-local'], ['checkout_datetime', 'Check-out', 'datetime-local'], ['contact_person', 'Contact person', 'text'], ['contact_number', 'Contact number', 'text'], ['notes', 'Notes', 'textarea']],
+      customfield: [['field_name', 'Field name', 'text'], ['field_type', 'Type', 'field-type'], ['is_multiple', 'Allow multiple', 'checkbox'], ['order', 'Order', 'number']],
+      customvalue: [['custom_field', 'Custom field', 'custom-field'], ['value', 'Value', 'textarea']],
+    };
+    let kind = '', items = [], customFields = [], editingId = '', editingKind = '';
+    const restoreKey = 'bulk-edit-management-{{ yatra.id|escapejs }}';
+    function rememberManagement(selectedId = select.value) {
+      try { sessionStorage.setItem(restoreKey, JSON.stringify({kind, selectedId})); } catch (_) {}
+    }
+    const urlFor = (targetKind = kind) => '{% url "admin:yatra_manage_items" yatra.id "journey" %}'.replace('/manage/journey/', `/manage/${targetKind}/`);
+    const selected = () => items.find(item => item.id === select.value);
+    function updateButtons() {
+      byId('sidebar-management-add').hidden = !managerPermissions[kind]?.add;
+      byId('sidebar-management-edit').hidden = !managerPermissions[kind]?.change;
+      byId('sidebar-management-delete').hidden = !managerPermissions[kind]?.delete;
+      byId('sidebar-management-edit').disabled = !selected();
+      byId('sidebar-management-delete').disabled = !selected();
+    }
+    async function loadItems(nextKind, selectedId = '') {
+      kind = nextKind; editor.hidden = true; byId('sidebar-custom-values').hidden = true; messageNode.textContent = 'Loading…';
+      document.querySelectorAll('[data-manage-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.manageKind === nextKind)));
+      try {
+        const response = await fetch(urlFor());
+        if (!response.ok) throw new Error('You do not have permission to view these items.');
+        const data = await response.json();
+        if (kind !== nextKind) return;
+        items = data.items; customFields = data.custom_fields || [];
+        const labels = {journey: 'journey', accommodation: 'accommodation', customfield: 'custom field', customvalue: 'custom value'};
+        select.replaceChildren(new Option(`Select ${labels[kind]}`, ''));
+        items.forEach(item => {
+          const f = item.fields;
+          const label = kind === 'journey' ? `${f.type}: ${f.from_location} → ${f.to_location} (${f.start_datetime.replace('T', ' ')})` : kind === 'accommodation' ? f.place_name : kind === 'customfield' ? f.field_name : `${customFields.find(field => field.id === f.custom_field)?.name || 'Custom field'}: ${f.value}`;
+          select.add(new Option(label, item.id));
+        });
+        byId('sidebar-management-content').hidden = false;
+        messageNode.textContent = items.length ? '' : `No ${labels[kind]} entries yet.`;
+        if (selectedId && items.some(item => item.id === selectedId)) {
+          select.value = selectedId;
+          await loadNestedValues();
+        }
+        updateButtons();
+      } catch (error) { byId('sidebar-management-content').hidden = true; messageNode.textContent = error.message; }
+    }
+    function openEditor(item, targetKind = kind) {
+      editingKind = targetKind; editingId = item?.id || ''; fieldsNode.replaceChildren();
+      const titles = {journey: 'journey', accommodation: 'accommodation', customfield: 'custom field', customvalue: 'value'};
+      byId('sidebar-management-editor-title').textContent = `${item ? 'Change' : 'Add'} ${titles[targetKind]}`;
+      definitions[targetKind].forEach(([name, label, type]) => {
+        if (targetKind === 'customvalue' && name === 'custom_field') {
+          const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = select.value; fieldsNode.appendChild(input); return;
+        }
+        const wrapper = document.createElement('div'); wrapper.className = 'form-row';
+        const labelNode = document.createElement('label'); labelNode.textContent = `${label}:`; labelNode.htmlFor = `sidebar-management-field-${name}`;
+        const input = document.createElement(['choice', 'field-type', 'custom-field'].includes(type) ? 'select' : type === 'textarea' ? 'textarea' : 'input');
+        if (type === 'choice') [['', 'Choose'], ['onward', 'Onward'], ['return', 'Return'], ['break', 'Break']].forEach(([value, text]) => input.add(new Option(text, value)));
+        else if (type === 'field-type') [['text', 'Text'], ['number', 'Number'], ['date', 'Date'], ['datetime', 'Datetime'], ['choice', 'Choice'], ['file', 'File']].forEach(([value, text]) => input.add(new Option(text, value)));
+        else if (type === 'custom-field') { input.add(new Option('Choose a custom field', '')); customFields.forEach(field => input.add(new Option(field.name, field.id))); input.disabled = Boolean(item); }
+        else if (type !== 'textarea') input.type = type;
+        input.name = name; input.id = labelNode.htmlFor;
+        if (type === 'checkbox') input.checked = Boolean(item?.fields[name]);
+        else input.value = item?.fields[name] ?? (name === 'order' ? '0' : type === 'field-type' ? 'text' : '');
+        wrapper.append(labelNode, input); fieldsNode.appendChild(wrapper);
+      });
+      if (targetKind === 'customfield' && managerPermissions.customvalue.add) {
+        const section = document.createElement('div'); section.className = 'sidebar-new-values module';
+        const title = document.createElement('h2'); title.textContent = item ? 'Add values' : 'Values'; section.appendChild(title);
+        const list = document.createElement('div'); section.appendChild(list);
+        const addRow = () => {
+          const row = document.createElement('div'); row.className = 'sidebar-custom-value';
+          const input = document.createElement('input'); input.type = 'text'; input.className = 'sidebar-new-value'; input.placeholder = 'Enter a value'; input.setAttribute('aria-label', 'New custom value');
+          const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Remove value'); remove.addEventListener('click', () => row.remove());
+          row.append(input, remove); list.appendChild(row);
+        };
+        addRow();
+        const add = document.createElement('button'); add.type = 'button'; add.textContent = '+ Add value'; add.addEventListener('click', addRow); section.appendChild(add);
+        fieldsNode.appendChild(section);
+      }
+      editor.hidden = false; messageNode.textContent = '';
+    }
+    function canManage() {
+      if (document.querySelector('.data-row.changed') || tickets.length) {
+        messageNode.textContent = 'Save or undo row changes and close the ticket review first.'; return false;
+      }
+      return true;
+    }
+    document.querySelectorAll('[data-manage-kind]').forEach(button => button.addEventListener('click', () => loadItems(button.dataset.manageKind)));
+    async function loadNestedValues() {
+      const fieldId = select.value;
+      const section = byId('sidebar-custom-values');
+      section.hidden = kind !== 'customfield' || !fieldId;
+      if (section.hidden) return;
+      const list = byId('sidebar-custom-values-list'); list.textContent = 'Loading values…';
+      byId('sidebar-custom-value-add').hidden = !managerPermissions.customvalue.add;
+      try {
+        const response = await fetch(urlFor('customvalue'));
+        if (!response.ok) throw new Error('You do not have permission to view values.');
+        const data = await response.json();
+        if (kind !== 'customfield' || select.value !== fieldId) return;
+        const values = data.items.filter(item => item.fields.custom_field === fieldId);
+        list.replaceChildren();
+        if (!values.length) list.textContent = 'No values yet.';
+        values.forEach(item => {
+          const row = document.createElement('div'); row.className = 'sidebar-custom-value';
+          const name = document.createElement('span'); name.textContent = item.fields.value; row.appendChild(name);
+          if (managerPermissions.customvalue.change) {
+            const edit = document.createElement('button'); edit.type = 'button'; edit.textContent = 'Edit';
+            edit.addEventListener('click', () => openEditor(item, 'customvalue')); row.appendChild(edit);
+          }
+          if (managerPermissions.customvalue.delete) {
+            const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Delete';
+            remove.addEventListener('click', async () => {
+              if (!canManage() || !confirm(`Delete this value? This removes ${item.impact.assignments} devotee assignment(s).`)) return;
+              remove.disabled = true;
+              try {
+                await post(urlFor('customvalue'), {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'delete', id: item.id, impact: item.impact})});
+                rememberManagement();
+                window.location.reload();
+              } catch (error) { messageNode.textContent = error.message || 'Could not delete value.'; remove.disabled = false; }
+            });
+            row.appendChild(remove);
+          }
+          list.appendChild(row);
+        });
+      } catch (error) { list.textContent = error.message; }
+    }
+    select.addEventListener('change', () => { editor.hidden = true; updateButtons(); loadNestedValues(); });
+    byId('sidebar-custom-value-add').addEventListener('click', () => openEditor(null, 'customvalue'));
+    byId('sidebar-management-add').addEventListener('click', () => openEditor(null));
+    byId('sidebar-management-edit').addEventListener('click', () => { if (selected()) openEditor(selected()); });
+    byId('sidebar-management-cancel').addEventListener('click', () => { editor.hidden = true; messageNode.textContent = ''; });
+    byId('sidebar-management-save').addEventListener('click', async () => {
+      if (!canManage()) return;
+      const fields = Object.fromEntries(Array.from(fieldsNode.querySelectorAll('input[name],select[name],textarea[name]'), input => [input.name, input.type === 'checkbox' ? input.checked : input.value]));
+      const newValues = Array.from(fieldsNode.querySelectorAll('.sidebar-new-value'), input => input.value.trim()).filter(Boolean);
+      const button = byId('sidebar-management-save'); button.disabled = true;
+      try {
+        const result = await post(urlFor(editingKind), {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'save', id: editingId, fields, new_values: newValues})});
+        rememberManagement(editingKind === 'customvalue' ? select.value : result.id);
+        window.location.reload();
+      } catch (error) { messageNode.textContent = error.message || 'Could not save.'; button.disabled = false; }
+    });
+    byId('sidebar-management-delete').addEventListener('click', async () => {
+      const item = selected(); if (!item || !canManage()) return;
+      const impact = item.impact;
+      const description = kind === 'journey' ? `${impact.allocations} devotee journey(s), ${impact.pnrs} PNR(s) and ${impact.passengers} passenger record(s)` : kind === 'accommodation' ? `${impact.allocations} devotee accommodation assignment(s)` : kind === 'customfield' ? `${impact.values} value(s) and ${impact.assignments} devotee assignment(s)` : `${impact.assignments} devotee assignment(s)`;
+      if (!confirm(`Delete this ${kind}? This removes ${description}. Saved ticket PDFs remain. This takes effect immediately.`)) return;
+      const button = byId('sidebar-management-delete'); button.disabled = true;
+      try {
+        await post(urlFor(), {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'delete', id: item.id, impact})});
+        rememberManagement('');
+        window.location.reload();
+      } catch (error) { messageNode.textContent = error.message || 'Could not delete.'; button.disabled = false; }
+    });
+    try {
+      const state = JSON.parse(sessionStorage.getItem(restoreKey) || 'null');
+      sessionStorage.removeItem(restoreKey);
+      if (state && ['journey', 'accommodation', 'customfield'].includes(state.kind)) {
+        byId('sidebar-management').open = true;
+        loadItems(state.kind, state.selectedId || '');
+      }
+    } catch (_) {}
+  })();
   let journeyBounds = null;
   let journeyEditorMode = 'add';
   let lastSuggestedGroup = null;
   let confirmedJourneyId = '';
   let savedPoolTickets = [];
+  let partiallyConfirmed = {};
+  let fullyConfirmed = {};
+  function renderCoverageGroups(container, groups, emptyLabel) {
+    container.replaceChildren();
+    if (!groups.length) { container.textContent = emptyLabel; return; }
+    groups.forEach(group => {
+      const section = document.createElement('div'); section.className = 'ticket-coverage-group'; section.dataset.groupId = group.id;
+      section.textContent = `${group.label} · ${group.registrations.length} devotee${group.registrations.length === 1 ? '' : 's'}`;
+      container.appendChild(section);
+    });
+  }
+  let poolLoaded = false;
   const pendingSavedRemovalIds = new Set();
   let savedRemovalUndo = null;
   let recordingSavedRemoval = false;
@@ -1166,6 +1555,8 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
   }
   function updatePoolMatchPreview() {
     let attention = 0;
+    let previewChanges = 0;
+    const journeyStats = new Map();
     const matchingVisible = !byId('ticket-passenger-step').hidden;
     savedPoolTickets.forEach(item => {
       const remaining = [...item.unmatched_names];
@@ -1180,11 +1571,31 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
           const row = document.querySelector(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index="${passengerIndex}"]`);
           const select = row?.querySelector('.ticket-match');
           const index = remaining.indexOf(passenger.name);
-          if (select?.value && index >= 0) { remaining.splice(index, 1); pendingAssignments++; }
-          else if (passenger.already_assigned && select?.dataset.userChanged === 'true' && !select.value && index < 0) { remaining.push(passenger.name); pendingRemovals++; }
+          const savedAssigned = (item.assigned_passengers || []).some(saved => String(saved.serial_number) === String(passenger.serial_number));
+          if (select?.value && !savedAssigned && index >= 0) { remaining.splice(index, 1); pendingAssignments++; }
+          else if (savedAssigned && select?.dataset.userChanged === 'true' && !select.value) { remaining.push(passenger.name); pendingRemovals++; }
+          else if (savedAssigned && select?.value && passenger.assigned_registration && select.value !== passenger.assigned_registration) pendingAssignments++;
         });
       }
       savedRemovals.forEach(passenger => { remaining.push(passenger.name || `Passenger ${passenger.serial_number}`); pendingRemovals++; });
+      previewChanges += pendingAssignments + pendingRemovals;
+      const groupId = item.journey_id || '__unlinked__';
+      if (!journeyStats.has(groupId)) journeyStats.set(groupId, {
+        label: item.journey_id ? item.journey_short_label : 'No journey assigned',
+        tickets: 0, passengers: 0, complete: 0, needs_matching: 0, assigned: 0, unassigned: 0, unlinked: 0,
+        confirmed: 0, rac: 0, waiting: 0, unknown: 0,
+        partial_confirmed: partiallyConfirmed[groupId] || 0,
+        fully_confirmed: fullyConfirmed[groupId] || 0,
+      });
+      const stats = journeyStats.get(groupId);
+      stats.tickets++;
+      stats.passengers += item.passenger_count;
+      ['confirmed', 'rac', 'waiting', 'unknown'].forEach(key => { stats[key] += item.status_counts?.[key] || 0; });
+      stats.unassigned += remaining.length;
+      stats.assigned += Math.max(0, item.passenger_count - remaining.length);
+      if (!item.journey_id) stats.unlinked++;
+      else if (remaining.length || !item.passenger_count) stats.needs_matching++;
+      else stats.complete++;
       if (!item.journey_id || remaining.length) attention++;
       document.querySelectorAll('.ticket-pool-item').forEach(box => {
         if (box.dataset.ticketId !== item.id) return;
@@ -1224,6 +1635,27 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       if (focused?.isConnected && document.activeElement !== focused) focused.focus({preventScroll: true});
     });
     document.querySelectorAll('.ticket-pool-count').forEach(node => { node.textContent = `(${savedPoolTickets.length} saved · ${attention} need attention${matchingVisible && tickets.length ? ' in preview' : ''})`; });
+    if (poolLoaded) {
+      const container = byId('ticket-progress-groups');
+      container.replaceChildren();
+      if (!journeyStats.size) container.textContent = 'No saved tickets yet.';
+      const orderedStats = [...journeyStats.entries()].sort(([a], [b]) => (a === '__unlinked__') - (b === '__unlinked__'));
+      orderedStats.forEach(([groupId, stats]) => {
+        const group = document.createElement('div'); group.className = 'ticket-progress-group';
+        const heading = document.createElement('h5'); heading.textContent = stats.label;
+        const grid = byId('ticket-progress-template').content.firstElementChild.cloneNode(true);
+        if (groupId !== '__unlinked__') {
+          grid.classList.add('is-linked');
+          grid.querySelector('[data-ticket-stat="unlinked"]').parentElement.hidden = true;
+        }
+        grid.querySelectorAll('[data-ticket-stat]').forEach(node => { node.textContent = stats[node.dataset.ticketStat]; });
+        grid.querySelector('[data-status-stat="unknown"]').hidden = !stats.unknown;
+        group.append(heading, grid); container.appendChild(group);
+      });
+      const note = byId('ticket-stats-note');
+      note.textContent = previewChanges ? 'Ticket matching counts include unsaved changes.' : '';
+      note.hidden = !previewChanges;
+    }
   }
   function addPassengerFillActions(container, sourceSelect, sourcePassenger, sourceTicketIndex) {
     const actions = document.createElement('div'); actions.className = 'ticket-row-match-actions'; actions.hidden = true;
@@ -1596,6 +2028,11 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       if (!response.ok) throw new Error('Could not load saved tickets.');
       const data = await response.json();
       savedPoolTickets = data.tickets;
+      partiallyConfirmed = data.partially_confirmed || {};
+      fullyConfirmed = data.fully_confirmed || {};
+      poolLoaded = true;
+      byId('ticket-journey-count').textContent = `(${data.journey_coverage.length} ${data.journey_coverage.length === 1 ? 'Journey' : 'Journeys'})`;
+      renderCoverageGroups(byId('ticket-accommodation-coverage'), data.accommodation_coverage, 'No accommodations created yet.');
       const selectedIds = new Set(Array.from(document.querySelectorAll('.ticket-pool-select:checked'), input => input.value));
       tickets.forEach(item => { if (item.pool_entry_id) selectedIds.add(item.pool_entry_id); });
       const expandedGroups = new Set(Array.from(document.querySelectorAll('.ticket-pool-complete[open]'), node => node.dataset.groupId));
@@ -1639,8 +2076,38 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
           const link = document.createElement('a'); link.className = 'ticket-pool-download';
           link.href = '{% url "admin:yatra_ticket_document" yatra.id "00000000-0000-0000-0000-000000000000" %}'.replace('00000000-0000-0000-0000-000000000000', item.document_id);
           link.textContent = '⤓'; link.title = `Download ${item.filename}`; link.setAttribute('aria-label', `Download ${item.filename}`);
+          const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'ticket-pool-delete';
+          remove.textContent = '×'; remove.title = `Delete PNR ${item.pnr} from saved tickets`; remove.setAttribute('aria-label', remove.title);
+          remove.addEventListener('click', async () => {
+            const feedback = document.querySelector('.ticket-pool-message');
+            if (document.querySelector('.data-row.changed') || tickets.some(current => current.pool_entry_id === item.id)) {
+              feedback.textContent = 'Save or undo row changes and remove this ticket from review before deleting it.';
+              return;
+            }
+            remove.disabled = true; feedback.textContent = 'Checking ticket assignments…';
+            try {
+              const url = '{% url "admin:yatra_ticket_pool_delete" yatra.id "00000000-0000-0000-0000-000000000000" %}'.replace('00000000-0000-0000-0000-000000000000', item.id);
+              const response = await fetch(url);
+              if (!response.ok) throw new Error('Could not check ticket assignments.');
+              const {impact} = await response.json();
+              if (impact.passenger_assignments && tickets.length) {
+                feedback.textContent = 'Close the current ticket review before removing ticket assignments.';
+                return;
+              }
+              const consequence = impact.passenger_assignments
+                ? `${impact.passenger_assignments} passenger assignment(s) on this ticket will be removed. Their journeys and other tickets will stay assigned.`
+                : 'No passengers are assigned to this ticket.';
+              if (!confirm(`Delete ticket ${item.pnr}?\n\n${consequence}`)) { feedback.textContent = ''; return; }
+              feedback.textContent = 'Deleting saved ticket…';
+              await post(url, {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({impact})});
+              if (impact.passenger_assignments) { window.location.reload(); return; }
+              await refreshTicketPool();
+              feedback.textContent = `PNR ${item.pnr} removed from saved tickets.`;
+            } catch (error) { feedback.textContent = error.message || 'Could not delete saved ticket.'; }
+            finally { remove.disabled = false; }
+          });
           const header = document.createElement('div'); header.className = 'ticket-pool-item-header';
-          label.appendChild(title); header.append(checkbox, label, link); box.append(header, journey, passengers);
+          label.appendChild(title); header.append(checkbox, label, link, remove); box.append(header, journey, passengers);
           if (item.journey_id && !item.unmatched_names.length) { completeItems.appendChild(box); completeCount++; }
           else section.appendChild(box);
           });
@@ -1653,6 +2120,13 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       updatePoolMatchPreview();
     } catch (error) {
       lists.forEach(list => { list.textContent = error.message || 'Could not load saved tickets.'; });
+      poolLoaded = false;
+      byId('ticket-stats-note').textContent = 'Could not load ticket statistics.';
+      byId('ticket-stats-note').hidden = false;
+      byId('ticket-progress-groups').replaceChildren();
+      byId('ticket-journey-count').textContent = '';
+      byId('ticket-accommodation-coverage').replaceChildren();
+      document.querySelectorAll('[data-ticket-stat]').forEach(node => { node.textContent = '—'; });
     }
   }
   document.querySelector('[data-pool-list]').addEventListener('toggle', event => {

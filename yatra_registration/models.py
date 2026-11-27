@@ -214,6 +214,16 @@ class RegistrationJourney(models.Model):
         return f"{self.registration.registered_for} → {self.journey.type} ({self.seat_number or 'No Seat'})"
 
 
+class RailwayTrainInfo(models.Model):
+    """Saved RailKit train information shared across yatras."""
+    train_number = models.CharField(max_length=5, primary_key=True)
+    response = models.JSONField()
+    fetched_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.train_number
+
+
 class TicketDocument(models.Model):
     """Private original PDF; one document can contain several PNRs."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

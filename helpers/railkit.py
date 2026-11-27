@@ -11,89 +11,6 @@ from django.utils import timezone
 
 DEFAULT_RAILKIT_API_BASE_URL = "https://api.railkit.in"
 
-# Temporary development fixture for the route supplied during development.
-# It is only used when RAILKIT_USE_STATIC_TRAIN_INFO=True.
-STATIC_TRAIN_INFO = {
-    "11019": {
-        "success": True,
-        "data": {
-            "trainInfo": {
-                "train_no": "11019",
-                "train_name": "KONARK EXPRESS",
-                "from_stn_code": "CSMT",
-                "to_stn_code": "BBSN",
-            },
-            "route": [
-                {"stnCode": code, "stnName": name}
-                for code, name in [
-                    ("CSMT", "C SHIVAJI MAH T"), ("DR", "DADAR"),
-                    ("TNA", "THANE"), ("KYN", "KALYAN JN"),
-                    ("KJT", "KARJAT"), ("LNL", "LONAVALA"),
-                    ("PUNE", "PUNE JN"), ("DD", "DAUND JN"),
-                    ("SUR", "SOLAPUR JN"), ("KLBG", "KALABURAGI"),
-                    ("SDB", "SHAHABAD"), ("WADI", "WADI JN"),
-                    ("SEM", "SEDAM"), ("TDU", "TANDUR"),
-                    ("LPI", "LINGAMPALLI"), ("BMT", "BEGAMPET"),
-                    ("SC", "SECUNDERABAD JN"), ("KZJ", "KAZIPET JN"),
-                    ("WL", "WARANGAL"), ("MABD", "MAHBUBABAD"),
-                    ("KMT", "KHAMMAM"), ("MDR", "MADHIRA"),
-                    ("BZA", "VIJAYAWADA JN"), ("EE", "ELURU"),
-                    ("TDD", "TADEPALLIGUDEM"), ("NDD", "NIDADAVOLU JN"),
-                    ("RJY", "RAJAMUNDRY"), ("SLO", "SAMALKOT JN"),
-                    ("PAP", "PITHAPURAM"), ("TUNI", "TUNI"),
-                    ("AKP", "ANAKAPALLE"), ("VSKP", "VISAKHAPATNAM"),
-                    ("VZM", "VIZIANAGRAM JN"), ("CHE", "SRIKAKULAM ROAD"),
-                    ("PSA", "PALASA"), ("SPT", "SOMPETA"),
-                    ("IPM", "ICHCHPURAM"), ("BAM", "BRAHMAPUR"),
-                    ("CAP", "CHATRAPUR"), ("BALU", "BALUGAN"),
-                    ("KUR", "KHURDA ROAD JN"), ("BBS", "BHUBANESWAR"),
-                    ("MCS", "MANCHESWAR"), ("BBSN", "BHUBANESWAR NEW JN"),
-                ]
-            ],
-        },
-    }
-}
-
-# The pasted development response contains schedule data for these commonly
-# used boarding/interchange stations. Other stations remain selectable but
-# require manual date/time entry when using the static fixture.
-_STATIC_TRAIN_TIMES = {
-    "CSMT": {"arrival": "--", "departure": "14:00", "day": "1"},
-    "LNL": {"arrival": "16:27", "departure": "16:30", "day": "1"},
-    "PUNE": {"arrival": "17:55", "departure": "18:00", "day": "1"},
-    "SC": {"arrival": "03:30", "departure": "03:40", "day": "2"},
-    "BZA": {"arrival": "09:20", "departure": "09:35", "day": "2"},
-    "VSKP": {"arrival": "15:40", "departure": "16:00", "day": "2"},
-    "BBS": {"arrival": "23:35", "departure": "23:55", "day": "2"},
-    "BBSN": {"arrival": "00:20", "departure": "--", "day": "3"},
-}
-for _code, _arrival, _departure, _day in [
-    ("DR", "14:12", "14:15", 1), ("TNA", "14:33", "14:35", 1),
-    ("KYN", "14:55", "14:58", 1), ("KJT", "15:36", "15:38", 1),
-    ("DD", "19:10", "19:12", 1), ("SUR", "21:40", "21:45", 1),
-    ("KLBG", "23:07", "23:10", 1), ("SDB", "23:38", "23:40", 1),
-    ("WADI", "00:13", "00:15", 2), ("SEM", "00:49", "00:50", 2),
-    ("TDU", "01:19", "01:20", 2), ("LPI", "02:39", "02:40", 2),
-    ("BMT", "03:09", "03:10", 2), ("KZJ", "05:38", "05:40", 2),
-    ("WL", "05:58", "06:00", 2), ("MABD", "06:49", "06:50", 2),
-    ("KMT", "07:24", "07:25", 2), ("MDR", "07:59", "08:00", 2),
-    ("EE", "10:18", "10:20", 2), ("TDD", "10:58", "11:00", 2),
-    ("NDD", "11:18", "11:20", 2), ("RJY", "11:58", "12:00", 2),
-    ("SLO", "12:48", "12:50", 2), ("PAP", "13:03", "13:05", 2),
-    ("TUNI", "13:38", "13:40", 2), ("AKP", "14:28", "14:30", 2),
-    ("VZM", "16:55", "17:00", 2), ("CHE", "17:48", "17:50", 2),
-    ("PSA", "19:04", "19:06", 2), ("SPT", "19:31", "19:33", 2),
-    ("IPM", "19:46", "19:48", 2), ("BAM", "20:10", "20:20", 2),
-    ("CAP", "20:45", "20:47", 2), ("BALU", "21:33", "21:35", 2),
-    ("KUR", "22:15", "22:20", 2), ("MCS", "00:02", "00:04", 3),
-]:
-    _STATIC_TRAIN_TIMES[_code] = {"arrival": _arrival, "departure": _departure, "day": str(_day)}
-STATIC_TRAIN_INFO["11019"]["data"]["route"] = [
-    {**stop, **_STATIC_TRAIN_TIMES.get(stop["stnCode"], {})}
-    for stop in STATIC_TRAIN_INFO["11019"]["data"]["route"]
-]
-
-
 class RailKitError(Exception):
     """Base exception for RailKit integration failures."""
 
@@ -169,15 +86,16 @@ def check_pnr_status(pnr: str) -> dict[str, Any]:
 
 
 def get_train_info(train_number: str) -> dict[str, Any]:
-    """Fetch route information for a train from RailKit."""
+    """Return saved route information, fetching it from RailKit if needed."""
     train_number = str(train_number).strip()
     if not train_number.isdigit() or not 1 <= len(train_number) <= 5:
         raise RailKitValidationError("Train number must contain 1 to 5 digits.")
 
-    if getattr(settings, "RAILKIT_USE_STATIC_TRAIN_INFO", False):
-        static_info = STATIC_TRAIN_INFO.get(train_number)
-        if static_info:
-            return static_info
+    from yatra_registration.models import RailwayTrainInfo
+
+    cached = RailwayTrainInfo.objects.filter(train_number=train_number).first()
+    if cached is not None:
+        return cached.response
 
     api_key = str(getattr(settings, "RAILKIT_API_KEY", "")).strip()
     if not api_key:
@@ -207,7 +125,19 @@ def get_train_info(train_number: str) -> dict[str, Any]:
         raise RailKitAPIError(detail or f"RailKit returned HTTP {response.status_code}.", status_code=response.status_code)
     if not isinstance(payload, dict) or payload.get("success") is not True:
         raise RailKitAPIError("RailKit did not return train information.")
-    return payload
+    data = payload.get("data")
+    if not isinstance(data, dict) or not isinstance(data.get("route"), list) or not data["route"]:
+        raise RailKitAPIError("RailKit did not return a train route.")
+    train_info = data.get("trainInfo") or {}
+    if not isinstance(train_info, dict):
+        raise RailKitAPIError("RailKit returned invalid train information.")
+    route_train = str(train_info.get("train_no") or "").strip()
+    if route_train and route_train != train_number:
+        raise RailKitAPIError("RailKit returned information for a different train.")
+    cached, _ = RailwayTrainInfo.objects.get_or_create(
+        train_number=train_number, defaults={"response": payload}
+    )
+    return cached.response
 
 
 def refresh_pnr_record(pnr_record):

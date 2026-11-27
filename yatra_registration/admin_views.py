@@ -10,7 +10,6 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.db import transaction
 from django.db.models.functions import Coalesce, Lower
 from django.db.models import Value
-from django.urls import reverse
 
 from yatra.models import (
     Yatra, YatraAccommodation, YatraJourney,
@@ -350,9 +349,7 @@ def bulk_edit_view(request, yatra_id):
                     )
 
         messages.success(request, f"Successfully updated {updated} devotee(s)!")
-        return redirect(
-            f"{reverse('admin:yatra_registration_yatraregistration_changelist')}?yatra__id__exact={yatra.id}"
-        )
+        return redirect(f'{request.path}?saved=1')
 
     # GET request — show form
     context = {

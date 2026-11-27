@@ -13,8 +13,8 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from userProfile.models import Profile
-from yatra.models import Yatra, YatraJourney
-from yatra_registration.models import YatraRegistration, RegistrationJourney, RailwayPNR, RailwayPNRPassenger, TicketDocument, TicketPoolEntry
+from yatra.models import Yatra, YatraJourney, YatraAccommodation, YatraCustomField, YatraCustomFieldValue
+from yatra_registration.models import YatraRegistration, RegistrationJourney, RegistrationAccommodation, RegistrationCustomFieldValue, RailwayPNR, RailwayPNRPassenger, TicketDocument, TicketPoolEntry
 from yatra_registration.train_ticket import group_ticket_segments, parse_ticket_document, parse_ticket_text
 
 
@@ -152,6 +152,179 @@ class TicketAdminTests(TestCase):
         names = [(reg.registered_for.first_name, reg.registered_for.last_name) for reg in response.context['registrations']]
         self.assertEqual(names, [('Alice', 'Brown'), ('alice', 'Zulu'), ('First', 'Person'), ('zoe', 'Alpha')])
 
+    def test_registration_coverage_includes_manual_journeys_and_accommodation(self):
+        journey = YatraJourney.objects.create(
+            yatra=self.yatra, type='onward', from_location='Pune', to_location='BBS',
+            start_datetime='2026-11-17T20:30:00+05:30', end_datetime='2026-11-19T00:10:00+05:30',
+        )
+        unused_journey = YatraJourney.objects.create(
+            yatra=self.yatra, type='return', from_location='BBS', to_location='Pune',
+            start_datetime='2026-11-20T20:30:00+05:30', end_datetime='2026-11-21T00:10:00+05:30',
+        )
+        accommodation = YatraAccommodation.objects.create(
+            yatra=self.yatra, place_name='Guest House',
+            checkin_datetime='2026-11-17T12:00:00+05:30', checkout_datetime='2026-11-20T12:00:00+05:30',
+        )
+        RegistrationJourney.objects.create(registration=self.registration, journey=journey)
+        RegistrationAccommodation.objects.create(registration=self.registration, accommodation=accommodation)
+        result = self.client.get(reverse('admin:yatra_ticket_pool', args=[self.yatra.pk])).json()
+        registration = next(item for item in result['registrations'] if item['id'] == str(self.registration.pk))
+        self.assertEqual(registration['journeys'], [])  # Allocation alone is not a PNR assignment.
+        self.assertEqual(len(registration['allocated_journeys']), 1)
+        self.assertEqual(registration['accommodations'], ['Guest House'])
+        groups = {item['id']: item for item in result['journey_coverage']}
+        self.assertEqual([item['id'] for item in groups[str(journey.pk)]['registrations']], [str(self.registration.pk)])
+        self.assertEqual(groups[str(unused_journey.pk)]['registrations'], [])
+        self.assertEqual(result['accommodation_coverage'][0]['registrations'][0]['id'], str(self.registration.pk))
+
+    def test_sidebar_management_creates_edits_and_deletes_with_impact_checks(self):
+        for kind, fields in [
+            ('journey', {'type': 'onward', 'from_location': 'Pune', 'to_location': 'BBS', 'start_datetime': '2026-11-17T20:30', 'end_datetime': '2026-11-19T00:10', 'mode_of_travel': 'Bus', 'remarks': 'Example'}),
+            ('accommodation', {'place_name': 'Guest House', 'address': 'Example', 'checkin_datetime': '2026-11-17T12:00', 'checkout_datetime': '2026-11-20T12:00', 'contact_person': 'Manager', 'contact_number': '123', 'notes': 'Example'}),
+        ]:
+            url = reverse('admin:yatra_manage_items', args=[self.yatra.pk, kind])
+            created = self.client.post(url, json.dumps({'action': 'save', 'fields': fields}), content_type='application/json')
+            self.assertEqual(created.status_code, 200, created.content)
+            item_id = created.json()['id']
+            item = self.client.get(url).json()['items'][0]
+            self.assertEqual(item['id'], item_id)
+            self.assertEqual(item['fields'], fields)
+            fields = {**fields, 'notes' if kind == 'accommodation' else 'remarks': 'Updated'}
+            self.assertEqual(self.client.post(url, json.dumps({'action': 'save', 'id': item_id, 'fields': fields}), content_type='application/json').status_code, 200)
+            obj = (YatraJourney if kind == 'journey' else YatraAccommodation).objects.get(pk=item_id)
+            if kind == 'journey':
+                RegistrationJourney.objects.create(registration=self.registration, journey=obj)
+            else:
+                RegistrationAccommodation.objects.create(registration=self.registration, accommodation=obj)
+            stale = self.client.post(url, json.dumps({'action': 'delete', 'id': item_id, 'impact': item['impact']}), content_type='application/json')
+            self.assertEqual(stale.status_code, 409)
+            impact = self.client.get(url).json()['items'][0]['impact']
+            self.assertEqual(impact['allocations'], 1)
+            self.assertEqual(self.client.post(url, json.dumps({'action': 'delete', 'id': item_id, 'impact': impact}), content_type='application/json').status_code, 200)
+            self.assertFalse((YatraJourney if kind == 'journey' else YatraAccommodation).objects.filter(pk=item_id).exists())
+
+    def test_sidebar_management_requires_model_permissions(self):
+        staff = User.objects.create_user('limited-manager', is_staff=True)
+        from django.contrib.auth.models import Permission
+        staff.user_permissions.add(Permission.objects.get(codename='change_yatraregistration'))
+        self.client.force_login(staff)
+        for kind in ('journey', 'accommodation', 'customfield', 'customvalue'):
+            url = reverse('admin:yatra_manage_items', args=[self.yatra.pk, kind])
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.post(url, json.dumps({'action': 'save', 'fields': {}}), content_type='application/json').status_code, 403)
+
+    def test_custom_fields_and_values_preserve_assignments_and_check_delete_impact(self):
+        field_url = reverse('admin:yatra_manage_items', args=[self.yatra.pk, 'customfield'])
+        value_url = reverse('admin:yatra_manage_items', args=[self.yatra.pk, 'customvalue'])
+        field_data = {'field_name': 'Group', 'field_type': 'choice', 'is_multiple': False, 'order': 0}
+        result = self.client.post(field_url, json.dumps({'action': 'save', 'fields': field_data}), content_type='application/json')
+        self.assertEqual(result.status_code, 200, result.content)
+        field = YatraCustomField.objects.get(pk=result.json()['id'])
+        value_data = {'custom_field': str(field.pk), 'value': 'Group A'}
+        result = self.client.post(value_url, json.dumps({'action': 'save', 'fields': value_data}), content_type='application/json')
+        self.assertEqual(result.status_code, 200, result.content)
+        value = YatraCustomFieldValue.objects.get(pk=result.json()['id'])
+        assignment = RegistrationCustomFieldValue.objects.create(registration=self.registration, custom_field=field, custom_field_value=value)
+        value_data['value'] = 'Group B'
+        self.assertEqual(self.client.post(value_url, json.dumps({'action': 'save', 'id': str(value.pk), 'fields': value_data}), content_type='application/json').status_code, 200)
+        value.refresh_from_db()
+        self.assertEqual(value.value, 'Group B')
+        self.assertTrue(RegistrationCustomFieldValue.objects.filter(pk=assignment.pk, custom_field_value=value).exists())
+        another = YatraCustomField.objects.create(yatra=self.yatra, field_name='Other')
+        moved = self.client.post(value_url, json.dumps({'action': 'save', 'id': str(value.pk), 'fields': {'custom_field': str(another.pk), 'value': 'Group B'}}), content_type='application/json')
+        self.assertEqual(moved.status_code, 400)
+        impact = next(item['impact'] for item in self.client.get(field_url).json()['items'] if item['id'] == str(field.pk))
+        self.assertEqual(impact, {'values': 1, 'assignments': 1})
+        stale = self.client.post(field_url, json.dumps({'action': 'delete', 'id': str(field.pk), 'impact': {'values': 1, 'assignments': 0}}), content_type='application/json')
+        self.assertEqual(stale.status_code, 409)
+        self.assertTrue(RegistrationCustomFieldValue.objects.filter(pk=assignment.pk).exists())
+        self.assertEqual(self.client.post(field_url, json.dumps({'action': 'delete', 'id': str(field.pk), 'impact': impact}), content_type='application/json').status_code, 200)
+        self.assertFalse(RegistrationCustomFieldValue.objects.filter(pk=assignment.pk).exists())
+
+    def test_create_and_edit_custom_field_with_values_together(self):
+        url = reverse('admin:yatra_manage_items', args=[self.yatra.pk, 'customfield'])
+        fields = {'field_name': 'Group', 'field_type': 'choice', 'is_multiple': False, 'order': 0}
+        response = self.client.post(url, json.dumps({'action': 'save', 'fields': fields, 'new_values': ['Group A', 'Group B']}), content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        field = YatraCustomField.objects.get(pk=response.json()['id'])
+        self.assertEqual(set(field.values.values_list('value', flat=True)), {'Group A', 'Group B'})
+        response = self.client.post(url, json.dumps({'action': 'save', 'id': str(field.pk), 'fields': fields, 'new_values': ['Group C']}), content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(field.values.values_list('value', flat=True)), {'Group A', 'Group B', 'Group C'})
+        response = self.client.post(url, json.dumps({'action': 'save', 'fields': {**fields, 'field_name': 'Invalid'}, 'new_values': ['']}), content_type='application/json')
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(YatraCustomField.objects.filter(yatra=self.yatra, field_name='Invalid').exists())
+
+    def test_creating_field_with_values_requires_value_permission(self):
+        from django.contrib.auth.models import Permission
+        staff = User.objects.create_user('limited-field-creator', is_staff=True)
+        staff.user_permissions.add(*Permission.objects.filter(codename__in=['change_yatraregistration', 'add_yatracustomfield']))
+        self.client.force_login(staff)
+        url = reverse('admin:yatra_manage_items', args=[self.yatra.pk, 'customfield'])
+        fields = {'field_name': 'Group', 'field_type': 'choice', 'is_multiple': False, 'order': 0}
+        response = self.client.post(url, json.dumps({'action': 'save', 'fields': fields, 'new_values': ['A']}), content_type='application/json')
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(YatraCustomField.objects.filter(yatra=self.yatra, field_name='Group').exists())
+
+    def test_delete_saved_ticket_preserves_shared_document_and_removes_assignment(self):
+        journey = YatraJourney.objects.create(
+            yatra=self.yatra, type='onward', from_location='Pune', to_location='BBS',
+            start_datetime='2026-11-17T20:30:00+05:30', end_datetime='2026-11-19T00:10:00+05:30',
+        )
+        document = TicketDocument.objects.create(
+            yatra=self.yatra, filename='tickets.pdf', sha256='a' * 64,
+            pdf_file=SimpleUploadedFile('tickets.pdf', b'%PDF-example'),
+        )
+        entry = TicketPoolEntry.objects.create(yatra=self.yatra, document=document, journey=journey, pnr='1234567890')
+        other = TicketPoolEntry.objects.create(yatra=self.yatra, document=document, journey=journey, pnr='1234567891')
+        allocation = RegistrationJourney.objects.create(registration=self.registration, journey=journey, vehicle_number='1234567890', seat_number='S1/2')
+        pnr = RailwayPNR.objects.create(journey=journey, pnr=entry.pnr)
+        passenger = RailwayPNRPassenger.objects.create(pnr_record=pnr, serial_number=1, ticket_name='First Person', registration_journey=allocation)
+        url = reverse('admin:yatra_ticket_pool_delete', args=[self.yatra.pk, entry.pk])
+        impact = self.client.get(url).json()['impact']
+        self.assertEqual(impact, {'passenger_assignments': 1, 'passenger_ids': [f'{passenger.pk}:{allocation.pk}']})
+        other_yatra = Yatra.objects.create(title='Other', description='Test', location='Test', capacity=5, start_date=date(2026, 11, 1), end_date=date(2026, 11, 30))
+        self.assertEqual(self.client.post(reverse('admin:yatra_ticket_pool_delete', args=[other_yatra.pk, entry.pk])).status_code, 404)
+        staff = User.objects.create_user('ticket-delete-staff', is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.post(url, json.dumps({'impact': impact}), content_type='application/json').status_code, 200)
+        self.assertFalse(TicketPoolEntry.objects.filter(pk=entry.pk).exists())
+        self.assertTrue(TicketPoolEntry.objects.filter(pk=other.pk).exists())
+        self.assertTrue(TicketDocument.objects.filter(pk=document.pk).exists())
+        self.assertTrue(document.pdf_file.storage.exists(document.pdf_file.name))
+        allocation.refresh_from_db()
+        self.assertIsNone(allocation.vehicle_number)
+        self.assertIsNone(allocation.seat_number)
+        self.assertIsNone(RailwayPNRPassenger.objects.get(pk=passenger.pk).registration_journey_id)
+
+    def test_delete_ticket_preserves_journey_and_other_ticket_segments(self):
+        journey = YatraJourney.objects.create(
+            yatra=self.yatra, type='onward', from_location='Pune', to_location='BBS',
+            start_datetime='2026-11-17T20:30:00+05:30', end_datetime='2026-11-19T00:10:00+05:30',
+        )
+        document = TicketDocument.objects.create(yatra=self.yatra, filename='tickets.pdf', sha256='b' * 64, pdf_file=SimpleUploadedFile('tickets.pdf', b'%PDF-example'))
+        entry = TicketPoolEntry.objects.create(yatra=self.yatra, document=document, journey=journey, pnr='1234567890')
+        allocation = RegistrationJourney.objects.create(registration=self.registration, journey=journey)
+        pnr = RailwayPNR.objects.create(journey=journey, pnr=entry.pnr)
+        other_pnr = RailwayPNR.objects.create(journey=journey, pnr='1234567891')
+        first = RailwayPNRPassenger.objects.create(pnr_record=pnr, serial_number=1, ticket_name='First', registration_journey=allocation)
+        other = RailwayPNRPassenger.objects.create(pnr_record=other_pnr, serial_number=1, ticket_name='First', registration_journey=allocation)
+        url = reverse('admin:yatra_ticket_pool_delete', args=[self.yatra.pk, entry.pk])
+        impact = self.client.get(url).json()['impact']
+        self.assertEqual(impact, {'passenger_assignments': 1, 'passenger_ids': [f'{first.pk}:{allocation.pk}']})
+        stale = self.client.post(url, json.dumps({'impact': {'passenger_assignments': 0, 'passenger_ids': []}}), content_type='application/json')
+        self.assertEqual(stale.status_code, 409)
+        self.assertTrue(TicketPoolEntry.objects.filter(pk=entry.pk).exists())
+        result = self.client.post(url, json.dumps({'impact': impact}), content_type='application/json')
+        self.assertEqual(result.status_code, 200)
+        self.assertTrue(RegistrationJourney.objects.filter(pk=allocation.pk).exists())
+        self.assertTrue(YatraJourney.objects.filter(pk=journey.pk).exists())
+        self.assertIsNone(RailwayPNRPassenger.objects.get(pk=first.pk).registration_journey_id)
+        self.assertEqual(RailwayPNRPassenger.objects.get(pk=other.pk).registration_journey_id, allocation.pk)
+        self.assertTrue(TicketDocument.objects.filter(pk=document.pk).exists())
+
     def test_preview_matches_only_unique_exact_names_and_does_not_write(self):
         fake_pdf = SimpleNamespace(is_encrypted=False, pages=[SimpleNamespace(extract_text=lambda **kwargs: TICKET_TEXT)])
         with patch('pypdf.PdfReader', return_value=fake_pdf):
@@ -208,6 +381,7 @@ class TicketAdminTests(TestCase):
         pool_url = reverse('admin:yatra_ticket_pool', args=[self.yatra.pk])
         pool = self.client.get(pool_url).json()['tickets']
         self.assertEqual(pool[0]['unmatched_names'], ['FIRST PERSON', 'SECOND PERSON'])
+        self.assertEqual(pool[0]['status_counts'], {'confirmed': 1, 'rac': 0, 'waiting': 1, 'unknown': 0})
         self.assertIsNone(pool[0]['journey_id'])
         journey = YatraJourney.objects.create(
             yatra=self.yatra, type='onward', from_location='Boarding (BBB)', to_location='Destination (CCC)',
@@ -219,10 +393,21 @@ class TicketAdminTests(TestCase):
         allocation = RegistrationJourney.objects.create(registration=self.registration, journey=journey)
         pnr = RailwayPNR.objects.create(journey=journey, pnr=entry.pnr)
         RailwayPNRPassenger.objects.create(pnr_record=pnr, serial_number=1, ticket_name='FIRST PERSON', registration_journey=allocation)
-        pool = self.client.get(pool_url).json()['tickets']
+        RailwayPNRPassenger.objects.create(pnr_record=pnr, serial_number=2, ticket_name='SECOND PERSON', current_status='RAC')
+        pool_response = self.client.get(pool_url).json()
+        pool = pool_response['tickets']
         self.assertEqual(pool[0]['unmatched_names'], ['SECOND PERSON'])
+        self.assertEqual(pool[0]['status_counts'], {'confirmed': 1, 'rac': 1, 'waiting': 0, 'unknown': 0})
         self.assertEqual(pool[0]['assigned_passengers'][0]['name'], 'FIRST PERSON')
         self.assertEqual(pool[0]['assigned_passengers'][0]['serial_number'], 1)
+        coverage = next(item for item in pool_response['registrations'] if item['id'] == str(self.registration.pk))
+        self.assertEqual(coverage['journeys'][0]['pnrs'], [entry.pnr])
+        another_pnr = RailwayPNR.objects.create(journey=journey, pnr='1234567891')
+        RailwayPNRPassenger.objects.create(pnr_record=another_pnr, serial_number=1, ticket_name='FIRST PERSON', registration_journey=allocation, current_status='RAC')
+        pool_response = self.client.get(pool_url).json()
+        self.assertEqual(pool_response['partially_confirmed'][str(journey.pk)], 1)
+        coverage = next(item for item in pool_response['registrations'] if item['id'] == str(self.registration.pk))
+        self.assertEqual(coverage['journeys'][0]['pnrs'], [entry.pnr, another_pnr.pnr])
         open_url = reverse('admin:yatra_ticket_pool_open', args=[self.yatra.pk])
         reopened = self.client.post(open_url, json.dumps({'ticket_ids': [str(entry.pk)]}), content_type='application/json').json()['tickets'][0]
         self.assertEqual(reopened['saved_journey_id'], str(journey.pk))
@@ -323,7 +508,7 @@ class TicketAdminTests(TestCase):
                 f'new_veh_{registration.pk}_{uid}': pnr,
                 f'new_seat_{registration.pk}_{uid}': seat,
             })
-            self.assertEqual(response.status_code, 302)
+            self.assertRedirects(response, f'{save_url}?saved=1')
         self.assertEqual(
             set(RegistrationJourney.objects.filter(journey_id=journey_id).values_list('vehicle_number', 'seat_number')),
             {('1234567890', 'S1/22/UPPER'), ('9876543210', 'S2/10/LOWER')},

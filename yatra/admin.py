@@ -152,7 +152,6 @@ class YatraAdmin(nested_admin.NestedModelAdmin):
     readonly_fields = ('poster_preview',)
     inlines = [RegistrationPolicyInline, YatraFormFieldInline, RegistrationPhaseInline,
                YatraInstallmentInline,
-               YatraJourneyInline, YatraAccommodationInline, YatraCustomFieldInline,
                YatraContactCategoryInline, YatraImportantNoteInline,YatraResourceInline]
 
     def get_queryset(self, request):
