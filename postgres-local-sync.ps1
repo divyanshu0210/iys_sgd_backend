@@ -5,7 +5,9 @@ param(
 
     [string]$BackupFile = (Join-Path (Get-Location) 'supabase-backup.dump'),
 
-    [string]$LocalDatabaseUrl = 'postgresql://postgres:postgres@localhost:5432/iys_sgd_local'
+    [string]$LocalDatabaseUrl = 'postgresql://postgres:postgres@localhost:5432/iys_sgd_local',
+
+    [switch]$EmptyTarget
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,10 +41,12 @@ if (-not (Get-Command pg_dump -ErrorAction SilentlyContinue)) {
 
 $PgDumpExe = 'pg_dump'
 $PgRestoreExe = 'pg_restore'
+$PsqlExe = 'psql'
 $Postgres17Bin = 'C:\Program Files\PostgreSQL\17\bin'
 if (Test-Path -LiteralPath (Join-Path $Postgres17Bin 'pg_dump.exe')) {
     $PgDumpExe = Join-Path $Postgres17Bin 'pg_dump.exe'
     $PgRestoreExe = Join-Path $Postgres17Bin 'pg_restore.exe'
+    $PsqlExe = Join-Path $Postgres17Bin 'psql.exe'
 }
 Write-Host "Using backup tool: $(& $PgDumpExe --version)"
 
@@ -69,8 +73,34 @@ if (-not (Test-Path -LiteralPath $BackupFile)) {
 }
 
 Write-Host "Local database: $(Get-SafeDatabaseDescription $LocalDatabaseUrl)"
+
+if ($EmptyTarget) {
+    $targetUri = [Uri]$LocalDatabaseUrl
+    if ($targetUri.Host -notin @('localhost', '127.0.0.1', '::1')) {
+        throw '-EmptyTarget is only allowed for a local database host.'
+    }
+    if (-not (Test-Path -LiteralPath $PsqlExe) -and -not (Get-Command psql -ErrorAction SilentlyContinue)) {
+        throw 'psql was not found on PATH.'
+    }
+
+    Write-Host 'Emptying local public and storage schemas (CASCADE) ...'
+    $ResetSql = @'
+DROP SCHEMA IF EXISTS public CASCADE;
+DROP SCHEMA IF EXISTS storage CASCADE;
+CREATE SCHEMA public;
+GRANT ALL ON SCHEMA public TO postgres;
+GRANT ALL ON SCHEMA public TO public;
+'@
+
+    & $PsqlExe --dbname=$LocalDatabaseUrl --set=ON_ERROR_STOP=1 --command=$ResetSql
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not empty the local database.'
+    }
+} else {
+    Write-Host 'The target database must already exist and be empty or disposable.'
+}
+
 Write-Host 'Restoring PostgreSQL-native backup ...'
-Write-Host 'The target database must already exist and be empty or disposable.'
 
 $RestoreList = "$BackupFile.restore.list"
 & $PgRestoreExe --list $BackupFile |
