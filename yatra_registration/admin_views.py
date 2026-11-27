@@ -1,9 +1,15 @@
 # yatra_registration/admin_views.py
 
+import json
+import re
+import uuid
+
 from django.shortcuts import get_object_or_404, render, redirect
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import transaction
+from django.db.models.functions import Coalesce, Lower
+from django.db.models import Value
 from django.urls import reverse
 
 from yatra.models import (
@@ -12,7 +18,8 @@ from yatra.models import (
 )
 from .models import (
     YatraRegistration, RegistrationAccommodation,
-    RegistrationJourney, RegistrationCustomFieldValue
+    RegistrationJourney, RegistrationCustomFieldValue,
+    RailwayPNR, RailwayPNRPassenger, TicketPoolEntry,
 )
 
 
@@ -26,7 +33,12 @@ def bulk_edit_view(request, yatra_id):
     ).select_related('registered_for').prefetch_related(
         'accommodation_allocations__accommodation',
         'journey_allocations__journey',
+        'journey_allocations__railway_pnr_passengers__pnr_record',
         'custom_values__custom_field_value__custom_field',
+    ).order_by(
+        Lower(Coalesce('registered_for__first_name', Value(''))),
+        Lower(Coalesce('registered_for__last_name', Value(''))),
+        'id',
     )
 
     # Pre-build lookup for displaying selected custom field values
@@ -45,6 +57,18 @@ def bulk_edit_view(request, yatra_id):
 
         target_regs = registrations.filter(id__in=selected_ids)
         updated = 0
+
+        try:
+            ticket_payload = json.loads(request.POST.get('ticket_payload') or '[]')
+            removed_passengers = json.loads(request.POST.get('removed_ticket_passengers') or '[]')
+            if not isinstance(ticket_payload, list):
+                raise ValueError
+            if not isinstance(removed_passengers, list):
+                raise ValueError
+            removed_passengers = {uuid.UUID(str(value)) for value in removed_passengers}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            messages.error(request, 'The ticket review data was invalid. Please upload and review the PDF again.')
+            return redirect(request.path)
 
         # ------------------ Preload all possible objects ------------------
         # Existing accommodations and journeys for all selected registrations
@@ -69,18 +93,30 @@ def bulk_edit_view(request, yatra_id):
                 new_journey_ids.add(val)
             elif key.startswith("cf_") and val:
                 new_cf_val_ids.add(val)
+        new_journey_ids.update(
+            str(ticket.get('journey_id'))
+            for ticket in ticket_payload
+            if ticket.get('journey_id')
+        )
 
         # Preload all new accommodation, journey, custom values
         acc_objs = YatraAccommodation.objects.filter(id__in=new_acc_ids)
         acc_obj_map = {str(a.id): a for a in acc_objs}
 
-        journey_objs = YatraJourney.objects.filter(id__in=new_journey_ids)
+        journey_objs = YatraJourney.objects.filter(yatra=yatra, id__in=new_journey_ids)
         journey_obj_map = {str(j.id): j for j in journey_objs}
 
         cf_val_objs = YatraCustomFieldValue.objects.filter(id__in=new_cf_val_ids)
         cf_val_map = {str(c.id): c for c in cf_val_objs}
 
         with transaction.atomic():
+            # Only detach passengers belonging to selected registrations in
+            # this Yatra. The shared PNR and its other passengers remain.
+            RailwayPNRPassenger.objects.filter(
+                pk__in=removed_passengers,
+                registration_journey__registration__in=target_regs,
+                registration_journey__journey__yatra=yatra,
+            ).update(registration_journey=None)
             for reg in target_regs:
                 changed = False
 
@@ -235,6 +271,83 @@ def bulk_edit_view(request, yatra_id):
 
                 if changed:
                     updated += 1
+
+            # ------------------ RAILWAY PNRs ------------------
+            # A logical YatraJourney may contain several ticket PNRs when
+            # confirmed seats were obtained for separate route segments.
+            for ticket in ticket_payload:
+                journey_id = str(ticket.get('journey_id') or '')
+                pnr = str(ticket.get('pnr') or '').strip()
+                journey = journey_obj_map.get(journey_id)
+                if not journey or not re.fullmatch(r'\d{10}', pnr):
+                    raise ValueError('Invalid journey or PNR in ticket review data.')
+                if ticket.get('pool_entry_id') and not TicketPoolEntry.objects.filter(
+                    pk=ticket['pool_entry_id'], yatra=yatra, pnr=pnr, journey=journey,
+                ).exists():
+                    raise ValueError('The saved ticket is not linked to this journey.')
+
+                assignments = {
+                    str(item.get('serial_number')): item
+                    for item in ticket.get('passengers', [])
+                    if item.get('registration')
+                }
+                pnr_record, _ = RailwayPNR.objects.update_or_create(
+                    journey=journey,
+                    pnr=pnr,
+                    defaults={
+                        'train_number': str(ticket.get('train_number') or ''),
+                        'train_name': str(ticket.get('train_name') or ''),
+                        'from_location': str(ticket.get('from_location') or ''),
+                        'to_location': str(ticket.get('to_location') or ''),
+                        'journey_date': ticket.get('journey_date') or None,
+                        'class_code': str(ticket.get('class_code') or ''),
+                        'quota': str(ticket.get('quota') or ''),
+                        'chart_status': str(ticket.get('chart_status') or ''),
+                        'raw_response': ticket,
+                    },
+                )
+                for passenger in ticket.get('passengers', []):
+                    serial = int(passenger.get('serial_number'))
+                    assignment = assignments.get(str(serial))
+                    registration_journey = None
+                    if assignment:
+                        registration_id = str(assignment.get('registration') or '')
+                        if registration_id not in {str(reg.id) for reg in target_regs}:
+                            raise ValueError('Ticket assignment contains an unselected registration.')
+                        registration_journey = RegistrationJourney.objects.filter(
+                            registration_id=registration_id,
+                            journey=journey,
+                        ).first()
+                        if registration_journey is None:
+                            raise ValueError('Ticket assignment has no selected journey allocation.')
+                    defaults = {
+                        'ticket_name': str(passenger.get('name') or ''),
+                        'booking_status': str(passenger.get('booking_status') or ''),
+                        'booking_details': str(passenger.get('booking_details') or ''),
+                        'current_status': str(passenger.get('status') or ''),
+                        'current_details': str(passenger.get('current_details') or passenger.get('status') or ''),
+                        'coach': str(passenger.get('coach') or ''),
+                        'berth_number': str(passenger.get('berth_number') or ''),
+                        'berth_code': str(passenger.get('berth_code') or ''),
+                        'raw_data': passenger,
+                    }
+                    # An unmatched row in a later import must not silently
+                    # erase a previously confirmed passenger mapping.
+                    if registration_journey:
+                        defaults['registration_journey'] = registration_journey
+                    elif passenger.get('explicit_unassign') is True:
+                        previous_registration = str(passenger.get('assigned_registration') or '')
+                        if previous_registration not in {str(reg.id) for reg in target_regs}:
+                            raise ValueError('Ticket removal contains an unselected registration.')
+                        existing = RailwayPNRPassenger.objects.filter(pnr_record=pnr_record, serial_number=serial).select_related('registration_journey').first()
+                        if not existing or not existing.registration_journey or str(existing.registration_journey.registration_id) != previous_registration:
+                            raise ValueError('The passenger assignment changed. Refresh and review the ticket again.')
+                        defaults['registration_journey'] = None
+                    RailwayPNRPassenger.objects.update_or_create(
+                        pnr_record=pnr_record,
+                        serial_number=serial,
+                        defaults=defaults,
+                    )
 
         messages.success(request, f"Successfully updated {updated} devotee(s)!")
         return redirect(

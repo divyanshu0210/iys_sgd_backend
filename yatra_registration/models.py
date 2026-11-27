@@ -1,4 +1,5 @@
 from django.db import models
+from django.conf import settings
 import uuid
 from userProfile.models import Profile
 from payment.models import Payment
@@ -211,6 +212,106 @@ class RegistrationJourney(models.Model):
 
     def __str__(self):
         return f"{self.registration.registered_for} → {self.journey.type} ({self.seat_number or 'No Seat'})"
+
+
+class TicketDocument(models.Model):
+    """Private original PDF; one document can contain several PNRs."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    yatra = models.ForeignKey(Yatra, related_name='ticket_documents', on_delete=models.CASCADE)
+    filename = models.CharField(max_length=255)
+    sha256 = models.CharField(max_length=64)
+    pdf_file = models.FileField(upload_to='ticket_documents/')
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='uploaded_ticket_documents',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['yatra', 'sha256'], name='unique_ticket_document_per_yatra')]
+
+
+class TicketPoolEntry(models.Model):
+    """A parsed ticket, available before or after linking to a journey."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    yatra = models.ForeignKey(Yatra, related_name='ticket_pool', on_delete=models.CASCADE)
+    document = models.ForeignKey(TicketDocument, related_name='tickets', on_delete=models.CASCADE)
+    journey = models.ForeignKey(YatraJourney, related_name='ticket_pool', null=True, blank=True, on_delete=models.SET_NULL)
+    pnr = models.CharField(max_length=10)
+    ticket_data = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['yatra', 'pnr'], name='unique_ticket_pool_pnr_per_yatra')]
+
+
+class RailwayPNR(models.Model):
+    """One railway booking, which may cover part of a logical Yatra journey."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    journey = models.ForeignKey(
+        YatraJourney, related_name='railway_pnrs', on_delete=models.CASCADE
+    )
+    pnr = models.CharField(max_length=10)
+    train_number = models.CharField(max_length=10, blank=True)
+    train_name = models.CharField(max_length=255, blank=True)
+    from_location = models.CharField(max_length=255, blank=True)
+    to_location = models.CharField(max_length=255, blank=True)
+    journey_date = models.DateField(null=True, blank=True)
+    class_code = models.CharField(max_length=20, blank=True)
+    quota = models.CharField(max_length=20, blank=True)
+    chart_status = models.CharField(max_length=100, blank=True)
+    raw_response = models.JSONField(default=dict, blank=True)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['journey', 'pnr'], name='unique_pnr_per_yatra_journey'
+            )
+        ]
+        indexes = [models.Index(fields=['pnr']), models.Index(fields=['journey'])]
+
+    def __str__(self):
+        return f"{self.pnr} ({self.from_location} → {self.to_location})"
+
+
+class RailwayPNRPassenger(models.Model):
+    """A passenger row from a PNR, optionally mapped to a devotee allocation."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    pnr_record = models.ForeignKey(
+        RailwayPNR, related_name='passengers', on_delete=models.CASCADE
+    )
+    serial_number = models.PositiveIntegerField()
+    ticket_name = models.CharField(max_length=255)
+    booking_status = models.CharField(max_length=50, blank=True)
+    booking_details = models.CharField(max_length=100, blank=True)
+    current_status = models.CharField(max_length=50, blank=True)
+    current_details = models.CharField(max_length=100, blank=True)
+    coach = models.CharField(max_length=20, blank=True)
+    berth_number = models.CharField(max_length=20, blank=True)
+    berth_code = models.CharField(max_length=30, blank=True)
+    registration_journey = models.ForeignKey(
+        RegistrationJourney,
+        related_name='railway_pnr_passengers',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
+    raw_data = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['pnr_record', 'serial_number'],
+                name='unique_pnr_passenger_serial',
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.pnr_record.pnr} / Passenger {self.serial_number} / {self.ticket_name}"
 
 class RegistrationCustomFieldValue(models.Model):
     registration = models.ForeignKey(

@@ -3,39 +3,210 @@
 {% load admin_extras %}
 
 {% block content %}
-<div class="module">
+<style>
+  :root { --saved-ticket-width:min(540px, 38vw); }
+  html { scrollbar-width:none; }
+  html::-webkit-scrollbar, body::-webkit-scrollbar { display:none; }
+  .station-combobox { display:inline-flex; position:relative; vertical-align:middle; }
+  .station-combobox input { padding-right:32px; }
+  .station-toggle { position:absolute; right:1px; top:1px; bottom:1px; width:30px; padding:0; border:0; background:transparent; color:inherit; cursor:pointer; }
+  .station-options { position:absolute; top:100%; left:0; z-index:20; min-width:100%; max-height:240px; overflow-y:auto; background:var(--body-bg, white); border:1px solid var(--border-color, #bbb); box-shadow:0 4px 8px #0003; }
+  .station-options button { display:block; width:100%; text-align:left; padding:7px 10px; border:0; border-radius:0; background:transparent; color:var(--body-fg, #333); white-space:nowrap; }
+  .station-options button:not(:disabled):hover, .station-options button:not(:disabled):focus { background:var(--selected-bg, #e4e4e4); }
+  .station-options button:disabled { opacity:.45; cursor:not-allowed; }
+  .ticket-import { margin:20px 0 30px; border:1px solid var(--border-color, #ddd); border-radius:10px; overflow:visible; background:var(--body-bg, #fff); }
+  .ticket-import-header { padding:20px 24px; border-bottom:1px solid var(--border-color, #ddd); }
+  .ticket-import-header h3 { margin:0 0 6px; font-size:19px; }
+  .ticket-import-header p { margin:0; color:var(--body-quiet-color, #666); }
+  .bulk-edit-main { margin-right:calc(var(--saved-ticket-width) + 48px); }
+  .ticket-workspace { display:block; }
+  .ticket-workspace-main { min-width:0; }
+  .ticket-step { padding:20px 24px; border-bottom:1px solid var(--border-color, #ddd); }
+  .ticket-step:last-child { border-bottom:0; }
+  .ticket-step-heading { display:flex; align-items:center; gap:10px; margin:0 0 10px; font-size:15px; }
+  .ticket-step-number { display:inline-flex; align-items:center; justify-content:center; width:27px; height:27px; border-radius:50%; background:var(--primary, #417690); color:#fff; font-weight:700; flex:none; }
+  .ticket-hint { color:var(--body-quiet-color, #666); margin:6px 0 12px; }
+  .ticket-fields { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:end; }
+  .ticket-fields label { display:flex; flex-direction:column; gap:5px; font-weight:600; }
+  .ticket-import [hidden] { display:none !important; }
+  .ticket-fields input, .ticket-fields select { box-sizing:border-box; min-height:36px; max-width:100%; }
+  .ticket-fields .station-field { display:flex; flex-direction:column; gap:5px; flex:1 1 190px; min-width:160px; max-width:290px; }
+  .ticket-fields .station-combobox { width:100%; }
+  .ticket-fields .station-combobox input { width:100%; }
+  .ticket-fields .journey-editor-actions { display:flex; gap:6px; align-items:end; }
+  .ticket-journey-select { width:min(100%, 650px); min-height:38px; }
+  .ticket-journey-details { margin:12px 0 0; padding:12px 14px; border:1px solid var(--border-color, #ddd); border-radius:6px; }
+  .ticket-journey-details h4 { margin:0 0 8px; font-size:14px; }
+  .ticket-journey-view { margin:12px 0; padding:12px 14px; border:1px solid var(--border-color, #ddd); border-radius:6px; }
+  .ticket-journey-view { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; }
+  .ticket-journey-view dl { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; margin:0; flex:1 1 auto; }
+  .ticket-journey-view dt { font-weight:600; color:var(--body-quiet-color, #666); }
+  .ticket-journey-view dd { margin:0 10px 0 0; overflow-wrap:anywhere; }
+  .ticket-journey-view button { margin:0; }
+  .ticket-summary { font-size:15px; font-weight:600; margin:4px 0 12px; }
+  .ticket-segment-list { display:flex; gap:10px; flex-wrap:wrap; margin:10px 0; }
+  .ticket-segment { padding:10px 12px; background:var(--darkened-bg, #f8f8f8); border:1px solid var(--border-color, #ddd); border-radius:6px; flex:1 1 220px; }
+  .ticket-segment strong, .ticket-segment span { display:block; }
+  .ticket-segment small { color:var(--body-quiet-color, #666); }
+  .ticket-passenger-wrap { overflow-x:auto; border:1px solid var(--border-color, #ddd); border-radius:7px; }
+  .ticket-passenger-wrap table { width:100%; min-width:640px; border-collapse:collapse; }
+  .ticket-passenger-wrap thead th { padding:10px 12px; font-size:11px; letter-spacing:.04em; color:var(--body-quiet-color, #666); }
+  .ticket-passenger-wrap td { padding:9px 12px; vertical-align:middle; }
+  .ticket-passenger-wrap select { max-width:100%; min-height:34px; }
+  .ticket-passenger-name { display:flex; align-items:center; gap:9px; font-weight:600; }
+  .ticket-passenger-number { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:26px; padding:0 4px; border-radius:5px; background:var(--darkened-bg, #eee); color:var(--body-quiet-color, #666); font-size:11px; font-weight:700; }
+  .ticket-seat-controls { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+  .ticket-seat-status, .ticket-match-status { display:inline-block; padding:3px 7px; border-radius:4px; background:var(--darkened-bg, #eee); color:var(--body-fg, #333); font-size:11px; font-weight:600; }
+  .ticket-match-status.is-assigned { border-left:3px solid #399a61; }
+  .ticket-match-status.is-pending { border-left:3px solid #c47b17; }
+  .ticket-seat { max-width:150px; min-height:34px; box-sizing:border-box; }
+  .ticket-match-controls { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .ticket-match-controls .ticket-match { min-width:150px; }
+  .ticket-match-undo { min-width:32px; min-height:32px; padding:4px 8px; font-size:18px; line-height:1; }
+  .ticket-row-match-actions { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .ticket-row-match-actions button { font-size:11px; padding:5px 8px; }
+  .ticket-row-match-message { display:block; margin-top:4px; color:var(--body-quiet-color, #666); font-size:11px; }
+  .ticket-pool { position:fixed; z-index:100; top:0px; right:0px; bottom:8px; width:var(--saved-ticket-width); box-sizing:border-box; margin:0; padding:12px; overflow:auto; background:var(--body-bg, #fff); border:1px solid var(--border-color, #ddd); border-radius:6px; box-shadow:0 2px 10px #0002; }
+  .ticket-pool-resizer { position:fixed; z-index:1001; top:8px; bottom:8px; right:calc(var(--saved-ticket-width) + 4px); width:8px; cursor:col-resize; touch-action:none; pointer-events:none; }
+  .ticket-pool-resizer::after { content:'⋮'; position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); display:flex; align-items:center; justify-content:center; width:16px; height:32px; border:1px solid var(--border-color, #ddd); border-radius:8px; background:var(--body-bg, #fff); color:var(--body-quiet-color, #777); font-size:16px; line-height:1; box-shadow:0 1px 4px #0002; pointer-events:auto; }
+  .ticket-pool-resizer:hover::after, .ticket-pool-resizer:focus-visible::after { border-color:var(--primary, #417690); color:var(--primary, #417690); }
+  .ticket-pool-resizer:focus-visible { outline:none; }
+  .ticket-pool:not([open]) { bottom:auto; }
+  .ticket-pool summary { cursor:pointer; font-size:15px; font-weight:700; }
+  .ticket-pool-count { color:var(--link-fg, #417690); }
+  .ticket-pool-list { display:grid; gap:7px; margin:10px 0; }
+  .ticket-pool-group { display:block; min-width:0; }
+  .ticket-pool-group > .ticket-pool-item, .ticket-pool-group > .ticket-pool-complete { margin:7px 0 0 14px; }
+  .ticket-pool-group-heading { margin:6px 0 0; padding:8px 10px; background:var(--darkened-bg, #f5f5f5); border-left:3px solid var(--primary, #417690); font-size:13px; font-weight:700; }
+  .ticket-pool-complete summary { cursor:pointer; padding:7px 10px; color:var(--body-quiet-color, #666); font-weight:600; }
+  .ticket-pool-complete[hidden] { display:none; }
+  .ticket-pool-complete-items { display:grid; gap:7px; margin-left:14px; padding-left:10px; border-left:2px solid var(--border-color, #ddd); }
+  .ticket-pool-item { display:flex; flex-wrap:wrap; align-items:center; gap:0 10px; padding:10px 12px; border:1px solid var(--border-color, #ddd); border-radius:5px; font-size:13px; }
+  .ticket-pool-item-header { display:flex; align-items:center; gap:8px; flex:1 0 100%; min-width:0; }
+  .ticket-pool-item-header label { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .ticket-pool-item label { cursor:pointer; line-height:1.4; }
+  .ticket-pool-journey { color:var(--body-quiet-color, #666); }
+  .ticket-pool-unassigned { flex-basis:100%; padding:6px 9px; border-left:3px solid #c47b17; background:var(--darkened-bg, #f5f5f5); font-size:13px; font-weight:700; overflow-wrap:anywhere; }
+  .ticket-pool-unassigned.is-complete { border-left-color:#399a61; font-weight:400; }
+  .ticket-pool-download { display:inline-flex; flex:none; align-items:center; justify-content:center; width:20px; height:20px; border:1px solid var(--border-color, #ddd); border-radius:5px; color:var(--link-fg, #417690); font-size:15px; line-height:1; text-decoration:none; }
+  .ticket-pool-download:hover, .ticket-pool-download:focus-visible { border-color:var(--link-fg, #417690); background:var(--darkened-bg, #f5f5f5); }
+  .ticket-group-row th { background:var(--darkened-bg, #f4f4f4); text-align:left; padding:11px 12px; border-left:3px solid var(--primary, #417690); font-size:13px; }
+  .ticket-feedback { margin:10px 0 0; }
+  .ticket-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+  .ticket-actions button { min-height:36px; }
+  .ticket-status { font-weight:600; }
+  .journey-ticket-card { margin:6px 0; padding:12px; border:1px solid var(--border-color, #d9e5de); border-left:4px solid #399a61; border-radius:7px; background:var(--body-bg, #fff); color:var(--body-fg, #333); }
+  .journey-ticket-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .journey-ticket-heading strong { line-height:1.4; }
+  .journey-ticket-heading .remove-btn { flex:none; border:0; border-radius:50%; width:23px; height:23px; background:#ba4545; color:#fff; cursor:pointer; }
+  .journey-legacy-fields { margin-top:10px; color:var(--body-quiet-color, #666); }
+  .journey-legacy-fields[hidden] { display:none; }
+  .journey-legacy-fields summary { cursor:pointer; font-size:12px; }
+  .journey-legacy-inputs { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .journey-legacy-inputs label { display:flex; flex-direction:column; gap:4px; font-size:11px; }
+  .ticket-segment-assignments { display:grid; gap:7px; margin-top:10px; }
+  .ticket-assignment { padding:9px 10px; border:1px solid var(--border-color, #ddd); border-radius:6px; background:var(--darkened-bg, #f8f9fa); }
+  .ticket-assignment-header { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+  .ticket-segment-remove { flex:none; border:0; padding:0 3px; background:transparent; color:var(--body-quiet-color, #666); font-size:17px; line-height:1; cursor:pointer; }
+  .ticket-assignment-route { display:block; font-weight:600; line-height:1.35; overflow-wrap:anywhere; }
+  .ticket-assignment-meta { display:flex; flex-wrap:wrap; gap:5px 12px; margin-top:4px; color:var(--body-quiet-color, #666); font-size:11px; }
+  .ticket-assignment-pending { font-weight:600; color:var(--link-fg, #417690); }
+  .ticket-removal-undo { margin:4px 0; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; }
+  .ticket-removal-undo button { width:30px; height:30px; padding:0; border:1px solid var(--border-color, #ccc); border-radius:50%; background:var(--body-bg, #fff); color:var(--link-fg, #417690); font-size:19px; line-height:1; cursor:pointer; }
+  .row-last-controls { display:flex; align-items:center; gap:6px; min-width:0; }
+  .row-last-controls select { flex:1 1 auto; min-width:0; }
+  .row-undo { flex:none; width:30px; height:30px; padding:0; border:1px solid var(--border-color, #ccc); border-radius:50%; background:var(--body-bg, #fff); color:var(--link-fg, #417690); font-size:19px; line-height:1; cursor:pointer; }
+  .row-undo[hidden] { display:none; }
+  .change-map { position:fixed; z-index:1000; right:var(--saved-ticket-width); top:0px; bottom:0px; width:16px; border-radius:8px; background:var(--darkened-bg, #eee); border:1px solid var(--border-color, #ccc); box-shadow:0 1px 5px #0003; cursor:pointer; touch-action:none; }
+  .change-map[hidden] { display:none; }
+  .change-map-thumb { position:absolute; left:2px; right:2px; border-radius:5px; background:#41769055; pointer-events:none; }
+  .change-map-mark { position:absolute; left:1px; width:12px; height:7px; min-height:0; padding:0; border:0; border-radius:2px; background:#d77900; cursor:pointer; transform:translateY(-50%); }
+  .change-map-mark:hover, .change-map-mark:focus { height:11px; background:#a54f00; outline:2px solid var(--body-fg, #333); }
+  .bulk-save-dock { position:fixed; left:0; right:calc(var(--saved-ticket-width) + 8px); bottom:0; z-index:99; display:flex; justify-content:flex-end; align-items:center; min-height:64px; box-sizing:border-box; padding:8px 32px 8px 16px; background:var(--body-bg, #fff); border-top:1px solid var(--border-color, #ddd); box-shadow:0 -2px 10px #0002; }
+  .bulk-save-dock button { font-size:14px; padding:12px 20px; color:#fff; border:0; border-radius:7px; box-shadow:0 3px 12px #0004; }
+  .bulk-table { width:100%; min-width:850px; font-size:13px; border-collapse:collapse; }
+  .bulk-table .bulk-select-column { width:36px; }
+  .bulk-table .bulk-number-column { width:42px; }
+  .bulk-table .bulk-name-column { width:180px; }
+  .bulk-table .bulk-accommodation-column { width:240px; }
+  .bulk-table .bulk-journey-column { width:320px; }
+  .bulk-table-scrollbar { position:fixed; bottom:64px; z-index:98; height:18px; overflow-x:auto; overflow-y:hidden; background:var(--body-bg, #fff); }
+  .bulk-table-scrollbar[hidden] { display:none; }
+  .bulk-table-scrollbar-track { height:1px; }
+  #bulkForm { padding-bottom:80px; }
+  @media (max-width:1000px) { .bulk-edit-main { margin-right:0; } .ticket-pool { position:static; width:auto; margin:16px; max-height:50vh; box-shadow:none; } .ticket-pool-resizer { display:none; } .change-map { right:14px; } .bulk-save-dock { right:0; padding-right:28px; } }
+  @media (max-width:650px) { .ticket-import-header, .ticket-step { padding:16px; } .ticket-fields label { width:100%; } }
+</style>
+<div class="module bulk-edit-main">
   <h3>Bulk Edit: {{ yatra.title }} ({{ registrations.count }} devotees)</h3>
 
-  <section style="padding:16px; margin:16px 0; border:1px solid #ccc; border-radius:6px;">
-    <h3>Import train ticket</h3>
-    <p>Upload a text-based IRCTC PDF (up to 5 MB). Review the journey, passenger matches and current seat status before applying. The PDF is not retained; it may be held temporarily during upload.</p>
-    <input id="ticket-file" type="file" accept="application/pdf,.pdf">
-    <button type="button" id="ticket-read">Read ticket</button>
-    <p id="ticket-error" role="alert"></p>
+  <section class="ticket-import" aria-labelledby="ticket-import-title">
+    <div class="ticket-import-header"><h3 id="ticket-import-title">Import train tickets</h3><p>Assign passengers to one Yatra journey, even when the journey has multiple tickets.</p></div>
+    <div class="ticket-workspace"><div class="ticket-workspace-main">
+    <div class="ticket-step">
+      <h4 class="ticket-step-heading"><span class="ticket-step-number">1</span> Upload ticket PDFs</h4>
+      <p class="ticket-hint">Choose one or more text-based IRCTC PDFs. Each may contain multiple tickets. Up to 20 files, 5 MB each and 25 MB total.</p>
+      <div class="ticket-actions"><input id="ticket-file" type="file" accept="application/pdf,.pdf" aria-label="Ticket PDFs" multiple><button type="button" id="ticket-read" class="default">Read tickets</button></div>
+      <p id="ticket-error" class="ticket-feedback" role="status" aria-live="polite"></p>
+    </div>
     <div id="ticket-review" hidden>
-      <p id="ticket-summary"></p>
-      <label>Train number <input id="ticket-train-number" maxlength="5" size="8"></label>
-      <label>Train name <input id="ticket-train-name" maxlength="100"></label>
-      <label>PNR <input id="ticket-pnr" maxlength="10" size="12"></label>
-      <label>Journey: <select id="ticket-journey"><option value="">Choose a journey</option>{% for j in journeys %}<option value="{{ j.id }}">{{ j.type|capfirst }}: {{ j.from_location }} → {{ j.to_location }} ({{ j.start_datetime|date:'d M Y H:i' }}){% if j.mode_of_travel %} — {{ j.mode_of_travel }}{% endif %}{% if j.remarks %} — {{ j.remarks|truncatechars:80 }}{% endif %}</option>{% endfor %}</select></label>
-      <p>Check that the chosen journey matches the ticket; existing journey details will not be changed.</p>
-      <details style="margin:12px 0;">
-        <summary>Create a new Yatra journey</summary>
-        <p>Check the extracted details before creating. Existing journeys are never changed.</p>
+      <div class="ticket-step">
+      <h4 class="ticket-step-heading"><span class="ticket-step-number">2</span> Review tickets and choose a journey</h4>
+      <p id="ticket-summary" class="ticket-summary"></p>
+      <div id="ticket-segments" class="ticket-segment-list"></div>
+      <p class="ticket-hint">Choose the full Yatra journey these tickets belong to. A journey can include several PNRs.</p>
+      <label for="ticket-journey">Yatra journey</label><br>
+      <div class="ticket-actions"><select id="ticket-journey" class="ticket-journey-select"><option value="">Choose a journey</option>{% for j in journeys %}<option value="{{ j.id }}">{{ j.type|capfirst }}: {{ j.from_location }} → {{ j.to_location }} ({{ j.start_datetime|date:'d M Y H:i' }}){% if j.mode_of_travel %} — {{ j.mode_of_travel }}{% endif %}{% if j.remarks %} — {{ j.remarks|truncatechars:80 }}{% endif %}</option>{% endfor %}</select>
+      {% if perms.yatra.view_yatrajourney or perms.yatra.change_yatrajourney %}<button type="button" id="ticket-view-journey" disabled>View</button>{% endif %}
+      {% if perms.yatra.change_yatrajourney %}<button type="button" id="ticket-edit-journey" disabled>Edit</button>{% endif %}
+      {% if perms.yatra.add_yatrajourney %}<button type="button" id="ticket-add-journey">Add</button>{% endif %}
+      {% if perms.yatra.delete_yatrajourney %}<button type="button" id="ticket-delete-journey" disabled>Delete</button>{% endif %}</div>
+      <p id="ticket-journey-result" class="ticket-feedback" role="status" aria-live="polite"></p>
+      <p><button type="button" id="ticket-confirm-journey" class="default" disabled>Continue to passenger matches</button></p>
+      <div id="ticket-journey-view" class="ticket-journey-view" hidden>
+        <dl><dt>Journey</dt><dd id="journey-view-route"></dd><dt>Departure</dt><dd id="journey-view-start"></dd><dt>Arrival</dt><dd id="journey-view-end"></dd><dt>Travel</dt><dd id="journey-view-mode"></dd><dt>Remarks</dt><dd id="journey-view-remarks"></dd></dl>
+        <button type="button" id="ticket-close-view">Close</button>
+      </div>
+      <div id="ticket-journey-editor" class="ticket-journey-details" hidden>
+        <h4 id="ticket-journey-editor-title">Create a new Yatra journey</h4>
+        <p id="ticket-journey-editor-hint" class="ticket-hint">Review the suggested route and times. Saving here creates the journey immediately; passenger assignments are saved separately below.</p>
+        <div class="ticket-fields">
+        <label id="ticket-train-number-label">Train number <input id="ticket-train-number" maxlength="5" size="8"></label>
+        <label id="ticket-train-name-label">Train name <input id="ticket-train-name" maxlength="100"></label>
         <label>Type <select id="ticket-type"><option value="">Choose</option><option value="onward">Onward</option><option value="return">Return</option><option value="break">Break</option></select></label>
-        <label>From <input id="ticket-from" maxlength="255"></label>
-        <label>To <input id="ticket-to" maxlength="255"></label>
+        <div class="station-field"><label for="ticket-from">From</label>
+        <span class="station-combobox"><input id="ticket-from" maxlength="255" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ticket-from-options" aria-autocomplete="list"><button type="button" class="station-toggle" id="ticket-from-toggle" aria-label="Show departure stations" tabindex="-1">&#9662;</button><span class="station-options" id="ticket-from-options" hidden></span></span></div>
+        <div class="station-field"><label for="ticket-to">To</label>
+        <span class="station-combobox"><input id="ticket-to" maxlength="255" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ticket-to-options" aria-autocomplete="list"><button type="button" class="station-toggle" id="ticket-to-toggle" aria-label="Show arrival stations" tabindex="-1">&#9662;</button><span class="station-options" id="ticket-to-options" hidden></span></span></div>
         <label>Departure <input id="ticket-start" type="datetime-local"></label>
         <label>Arrival <input id="ticket-end" type="datetime-local"></label>
-        <button type="button" id="ticket-create-journey">Save new journey</button>
+        <span class="journey-editor-actions"><button type="button" id="ticket-create-journey">Save new journey</button><button type="button" id="ticket-cancel-journey">Close</button></span>
+        </div>
+        <p id="ticket-route-message" role="status" class="ticket-hint"></p>
         <p id="ticket-journey-message" role="status" aria-live="polite"></p>
-      </details>
-      <p>Confirm every passenger match. Unmatched passengers and unconfirmed seats are not applied.</p>
-      <table><thead><tr><th>Ticket passenger</th><th>Current status / seat</th><th>Registered devotee</th></tr></thead><tbody id="ticket-passengers"></tbody></table>
-      <p><button type="button" id="ticket-apply">Apply confirmed matches to rows</button></p>
-      <p id="ticket-apply-message" role="status" aria-live="polite"></p>
+      </div>
+      <input id="ticket-pnr" type="hidden">
+      </div>
+      <div class="ticket-step" id="ticket-passenger-step" hidden>
+      <h4 class="ticket-step-heading"><span class="ticket-step-number">3</span> Review passenger matches</h4>
+      <p class="ticket-hint">Check each suggested devotee. Choose another person or leave a passenger unassigned. Waiting-list passengers can also be matched; their seat may be unavailable.</p>
+      <p id="ticket-match-count" class="ticket-status" aria-live="polite"></p>
+      <div class="ticket-passenger-wrap"><table><thead><tr><th>Ticket passenger</th><th>Status / seat</th><th>Registered devotee</th></tr></thead><tbody id="ticket-passengers"></tbody></table></div>
+      </div>
+      <div class="ticket-step" id="ticket-save-step" hidden>
+      <h4 class="ticket-step-heading"><span class="ticket-step-number">4</span> Apply and save</h4>
+      <p class="ticket-hint">Apply matches to the rows below, then use Save All Changes at the bottom-right. Saving includes any other selected bulk-edit changes.</p>
+      <div class="ticket-actions"><button type="button" id="ticket-apply">Apply to rows for review</button></div>
+      <p id="ticket-apply-message" class="ticket-feedback" role="status" aria-live="polite"></p>
+      </div>
     </div>
+    </div><details id="saved-ticket-pool" class="ticket-pool" open><summary>Saved tickets and unassigned pool <span class="ticket-pool-count"></span></summary>
+      <p class="ticket-hint">Select tickets to review. Passenger selections are previews until saved.</p>
+      <div class="ticket-pool-list" data-pool-list></div><button type="button" class="ticket-pool-open">Review selected tickets</button><span class="ticket-pool-message" role="status"></span>
+    </details></div>
   </section>
+  <div id="ticket-pool-resizer" class="ticket-pool-resizer" role="separator" aria-label="Resize saved-ticket panel" aria-controls="saved-ticket-pool" aria-orientation="vertical" aria-valuemin="300" aria-valuemax="900" tabindex="0" title="Drag to resize saved tickets"></div>
+  <aside id="changed-row-map" class="change-map" hidden tabindex="0" aria-label="Page scroll indicator and changed devotee rows"><div class="change-map-thumb" aria-hidden="true"></div><div id="changed-row-marks"></div></aside>
 
   <!-- BULK ACTION BAR -->
   <div style="background:#f8f9fa; padding:20px; border:2px solid #007cba; border-radius:10px; margin:20px 0; display:none;" id="bulkActionBar">
@@ -94,15 +265,18 @@
 
   <form method="post" id="bulkForm">
     {% csrf_token %}
-    <div style="overflow-x:auto;">
-      <table style="min-width:1600px; font-size:13px; border-collapse:collapse;">
+    <input type="hidden" name="ticket_payload" id="ticket-payload" value="[]">
+    <input type="hidden" name="removed_ticket_passengers" id="removed-ticket-passengers" value="[]">
+    <div id="bulk-table-viewport" style="overflow-x:auto;">
+      <table id="bulk-table" class="bulk-table">
+        <colgroup><col class="bulk-select-column"><col class="bulk-number-column"><col class="bulk-name-column"><col class="bulk-accommodation-column"><col class="bulk-journey-column">{% for cf in custom_fields %}<col>{% endfor %}</colgroup>
         <thead style="background:#1e3a5f; color:white; position:sticky; top:0; z-index:10;">
           <tr>
             <th><input type="checkbox" id="selectAll"></th>
             <th>#</th>
             <th>Devotee</th>
-            <th style="width:380px;">Accommodations</th>
-            <th style="width:420px;">Journeys + Vehicle/PNR</th>
+            <th>Accommodations</th>
+            <th>Journeys + Vehicle/PNR</th>
             {% for cf in custom_fields %}
               <th>{{ cf.field_name }}</th>
             {% endfor %}
@@ -153,30 +327,36 @@
             <td>
               <div id="journey_container_{{ reg.id }}">
                 {% for alloc in reg.journey_allocations.all %}
-                  <div class="entry-box" data-journey-id="{{ alloc.journey_id }}" style="margin:5px 0; padding:8px; background:#e8f5e8; border-left:4px solid #28a745; border-radius:4px;">
-                    <strong>{{ alloc.journey.type|capfirst }}: {{ alloc.journey.from_location }} → {{ alloc.journey.to_location }}</strong>
-                    <button type="button" class="remove-btn" style="float:right; background:#d63638; color:white; border:none; border-radius:50%; width:20px; height:20px; font-size:12px; cursor:pointer;">×</button>
-                    <br>
-                    Vehicle/PNR: <input name="veh_{{ alloc.id }}" value="{{ alloc.vehicle_number|default:'' }}" size="14" class="track-change" placeholder="">
-                    Seat:    <input name="seat_{{ alloc.id }}" value="{{ alloc.seat_number|default:'' }}" size="6" class="track-change" placeholder="">
+                  <div class="entry-box journey-ticket-card" data-journey-id="{{ alloc.journey_id }}">
+                    <div class="journey-ticket-heading"><strong>{{ alloc.journey.type|capfirst }}: {{ alloc.journey.from_location }} → {{ alloc.journey.to_location }}</strong>
+                    <button type="button" class="remove-btn" aria-label="Remove journey">×</button></div>
+                    <div class="ticket-segment-assignments">
+                      {% for passenger in alloc.railway_pnr_passengers.all %}
+                        <div class="ticket-assignment" data-passenger-id="{{ passenger.id }}" data-pnr="{{ passenger.pnr_record.pnr }}" data-serial="{{ passenger.serial_number }}" data-start="{{ passenger.pnr_record.raw_response.start_datetime|default:'' }}" data-date="{{ passenger.pnr_record.journey_date|date:'Y-m-d' }}"><div class="ticket-assignment-header"><span class="ticket-assignment-route">{{ passenger.pnr_record.from_location }} → {{ passenger.pnr_record.to_location }}</span><button type="button" class="ticket-segment-remove" aria-label="Remove PNR {{ passenger.pnr_record.pnr }} assignment">×</button></div><div class="ticket-assignment-meta"><span>PNR {{ passenger.pnr_record.pnr }}</span><span>P{{ passenger.serial_number }}{% if passenger.ticket_name %}: {{ passenger.ticket_name }}{% endif %}</span><span>{{ passenger.current_details|default:passenger.current_status|default:'Status unavailable'|compact_ticket_seat }}</span></div></div>
+                      {% endfor %}
+                    </div>
+                    <details class="journey-legacy-fields" {% if alloc.railway_pnr_passengers.all %}hidden{% else %}open{% endif %}>
+                      <summary>Vehicle and seat fields</summary>
+                      <div class="journey-legacy-inputs"><label>Vehicle/PNR <input name="veh_{{ alloc.id }}" value="{{ alloc.vehicle_number|default:'' }}" size="14" class="track-change"></label><label>Seat <input name="seat_{{ alloc.id }}" value="{{ alloc.seat_number|default:'' }}" size="12" class="track-change"></label></div>
+                    </details>
                     <!-- <input type="hidden" name="keep_journey_{{ alloc.id }}" value="1"> -->
                     <input type="hidden" name="keep_journey_{{ reg.id }}_{{ alloc.id }}" value="1">
                   </div>
                 {% endfor %}
               </div>
 
-              <select class="journey-select" onchange="addJourney(this, '{{ reg.id }}')" style="margin-top:8px; width:100%;">
+              <div class="row-last-controls" style="margin-top:8px;"><select class="journey-select" onchange="addJourney(this, '{{ reg.id }}')" style="width:100%;">
                 <option value="">+ Add Journey</option>
                 {% for j in journeys %}
                   <option value="{{ j.id }}">{{ j.type|capfirst }}: {{ j.from_location }} → {{ j.to_location }}</option>
                 {% endfor %}
-              </select>
+              </select>{% if not custom_fields %}<button type="button" class="row-undo" hidden title="Undo all unsaved changes in this row" aria-label="Undo all unsaved changes for {{ reg.registered_for.first_name }} {{ reg.registered_for.last_name }}">↶</button>{% endif %}</div>
             </td>
 
             <!-- CUSTOM FIELDS -->
             {% for cf in custom_fields %}
               <td>
-                <select name="cf_{{ cf.id }}_{{ reg.id }}" class="track-change">
+                <div class="row-last-controls"><select name="cf_{{ cf.id }}_{{ reg.id }}" class="track-change">
                   <option value="">--</option>
                   {% for val in cf.values.all %}
                     {% with selected_val=custom_field_assignments|get_item:reg.id|get_item:cf.id %}
@@ -185,7 +365,7 @@
                       </option>
                     {% endwith %}
                   {% endfor %}
-                </select>
+                </select>{% if forloop.last %}<button type="button" class="row-undo" hidden title="Undo all unsaved changes in this row" aria-label="Undo all unsaved changes for {{ reg.registered_for.first_name }} {{ reg.registered_for.last_name }}">↶</button>{% endif %}</div>
               </td>
             {% endfor %}  
           </tr>
@@ -194,9 +374,10 @@
       </table>
     </div>
 
-    <div style="text-align:center; margin:40px 0;">
+    <div id="bulk-table-scrollbar" class="bulk-table-scrollbar" hidden aria-label="Scroll devotee table horizontally"><div class="bulk-table-scrollbar-track"></div></div>
+    <div class="bulk-save-dock">
       <button type="submit" id="saveBtn" class="default" disabled
-              style="font-size:20px; padding:18px 80px; background:#6c757d; color:white; border:none; border-radius:8px; cursor:not-allowed;">
+              style="background:#6c757d; cursor:not-allowed;">
         No Changes to Save
       </button>
     </div>
@@ -205,6 +386,88 @@
 
 <script>
 let hasChanges = false;
+const originalBulkRows = new Map(Array.from(document.querySelectorAll('.data-row'), row => [row.dataset.regId, row.cloneNode(true)]));
+
+(() => {
+  const divider = document.getElementById('ticket-pool-resizer');
+  const panel = document.querySelector('.ticket-pool');
+  const storageKey = 'bulk-edit-saved-ticket-width';
+  const limits = () => ({min:300, max:Math.min(900, Math.floor(window.innerWidth * .65))});
+  function setWidth(width, persist = false) {
+    const {min, max} = limits();
+    const safeWidth = Math.round(Math.max(min, Math.min(max, width)));
+    document.documentElement.style.setProperty('--saved-ticket-width', `${safeWidth}px`);
+    divider.setAttribute('aria-valuenow', String(safeWidth));
+    divider.setAttribute('aria-valuemax', String(max));
+    if (persist) { try { localStorage.setItem(storageKey, String(safeWidth)); } catch (_) {} }
+    window.dispatchEvent(new Event('resize'));
+  }
+  try {
+    const saved = Number(localStorage.getItem(storageKey));
+    if (saved > 0 && window.innerWidth > 1000) setWidth(saved);
+    else divider.setAttribute('aria-valuenow', String(Math.round(panel.getBoundingClientRect().width)));
+  } catch (_) { divider.setAttribute('aria-valuenow', String(Math.round(panel.getBoundingClientRect().width))); }
+  divider.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    divider.setPointerCapture(event.pointerId);
+  });
+  divider.addEventListener('pointermove', event => {
+    if (divider.hasPointerCapture(event.pointerId)) setWidth(window.innerWidth - event.clientX - 8);
+  });
+  divider.addEventListener('pointerup', event => {
+    if (divider.hasPointerCapture(event.pointerId)) { setWidth(window.innerWidth - event.clientX - 8, true); divider.releasePointerCapture(event.pointerId); }
+  });
+  divider.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    setWidth(panel.getBoundingClientRect().width + (event.key === 'ArrowLeft' ? 20 : -20), true);
+  });
+  window.addEventListener('resize', () => {
+    if (window.innerWidth <= 1000) return;
+    const width = panel.getBoundingClientRect().width;
+    const {min, max} = limits();
+    divider.setAttribute('aria-valuemax', String(max));
+    if (width < min || width > max) setWidth(width);
+  });
+})();
+
+(() => {
+  const viewport = document.getElementById('bulk-table-viewport');
+  const table = document.getElementById('bulk-table');
+  const scrollbar = document.getElementById('bulk-table-scrollbar');
+  const track = scrollbar.querySelector('.bulk-table-scrollbar-track');
+  let scheduled = false;
+  function update() {
+    scheduled = false;
+    const bounds = viewport.getBoundingClientRect();
+    const overflow = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const left = Math.max(0, bounds.left);
+    const width = Math.max(0, Math.min(bounds.right, window.innerWidth) - left);
+    scrollbar.hidden = overflow < 2 || width < 1;
+    if (scrollbar.hidden) return;
+    scrollbar.style.left = `${left}px`;
+    scrollbar.style.width = `${width}px`;
+    track.style.width = `${width + overflow}px`;
+    scrollbar.scrollLeft = viewport.scrollLeft;
+  }
+  function schedule() {
+    if (!scheduled) { scheduled = true; requestAnimationFrame(update); }
+  }
+  viewport.addEventListener('scroll', () => { if (scrollbar.scrollLeft !== viewport.scrollLeft) scrollbar.scrollLeft = viewport.scrollLeft; }, {passive:true});
+  scrollbar.addEventListener('scroll', () => { if (viewport.scrollLeft !== scrollbar.scrollLeft) viewport.scrollLeft = scrollbar.scrollLeft; }, {passive:true});
+  if (window.ResizeObserver) {
+    const observer = new ResizeObserver(schedule);
+    observer.observe(viewport); observer.observe(table);
+  }
+  window.addEventListener('resize', schedule);
+  schedule();
+})();
+
+function syncRowUndoButton(row) {
+  const undo = row.querySelector('.row-undo');
+  if (undo) undo.hidden = !row.classList.contains('changed');
+}
 
 function escapeJourneyText(value) {
   const span = document.createElement('span');
@@ -218,6 +481,7 @@ function markChanged(row) {
     row.style.backgroundColor = '#fff3cd';
     enableSaveButton();
   }
+  syncRowUndoButton(row);
 }
 
 function enableSaveButton() {
@@ -236,15 +500,149 @@ function disableSaveButton() {
   btn.textContent = 'No Changes to Save';
 }
 
+function updateJourneyLegacyFields(box) {
+  const legacy = box.querySelector('.journey-legacy-fields');
+  if (legacy) {
+    legacy.hidden = Boolean(box.querySelector('.ticket-assignment'));
+    if (!legacy.hidden) legacy.open = true;
+  }
+}
+
+function sortJourneyTicketSegments(container) {
+  const segments = Array.from(container.querySelectorAll(':scope > .ticket-assignment'));
+  const ordered = [...segments].sort((a, b) => (a.dataset.start || a.dataset.date || '9999').localeCompare(b.dataset.start || b.dataset.date || '9999'));
+  if (ordered.some((segment, index) => segment !== segments[index])) ordered.forEach(segment => container.appendChild(segment));
+}
+document.querySelectorAll('.ticket-segment-assignments').forEach(sortJourneyTicketSegments);
+
+// Marker positions correspond to their locations in the full document.
+(() => {
+  const map = document.getElementById('changed-row-map');
+  const marks = document.getElementById('changed-row-marks');
+  const thumb = map.querySelector('.change-map-thumb');
+  const rowMarks = new Map();
+  let scheduled = false;
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(render);
+  }
+  function render() {
+    scheduled = false;
+    const rows = Array.from(document.querySelectorAll('.data-row.changed')).filter(row => row.getClientRects().length);
+    const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, window.innerHeight);
+    map.hidden = docHeight <= window.innerHeight;
+    const visibleFraction = Math.min(1, window.innerHeight / docHeight);
+    thumb.style.height = `${visibleFraction * 100}%`;
+    thumb.style.top = `${Math.min(1 - visibleFraction, window.scrollY / docHeight) * 100}%`;
+    for (const [row, button] of rowMarks) {
+      if (!rows.includes(row)) { button.remove(); rowMarks.delete(row); }
+    }
+    rows.forEach(row => {
+      let button = rowMarks.get(row);
+      if (!button) {
+        button = document.createElement('button');
+        const name = row.querySelector('td:nth-child(3) strong')?.textContent.trim() || 'devotee';
+        button.type = 'button'; button.className = 'change-map-mark';
+        button.title = `Go to changed row: ${name}`;
+        button.setAttribute('aria-label', button.title);
+        button.addEventListener('click', () => row.scrollIntoView({behavior:'smooth', block:'center'}));
+        rowMarks.set(row, button); marks.appendChild(button);
+      }
+      button.style.top = `${Math.min(100, Math.max(0, (row.getBoundingClientRect().top + window.scrollY + row.offsetHeight / 2) / docHeight * 100))}%`;
+    });
+  }
+  new MutationObserver(schedule).observe(document.getElementById('bulkForm'), {subtree:true, childList:true, attributes:true, attributeFilter:['class', 'style', 'hidden']});
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
+  window.addEventListener('resize', schedule);
+  window.addEventListener('scroll', schedule, {passive:true});
+  function scrollFromPointer(event) {
+    const bounds = map.getBoundingClientRect();
+    const thumbHeight = thumb.getBoundingClientRect().height;
+    const usableHeight = Math.max(1, bounds.height - thumbHeight);
+    const fraction = Math.max(0, Math.min(1, (event.clientY - bounds.top - thumbHeight / 2) / usableHeight));
+    const maxScroll = Math.max(0, Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) - window.innerHeight);
+    window.scrollTo({top:fraction * maxScroll, behavior:'instant'});
+  }
+  map.addEventListener('pointerdown', event => {
+    if (event.target.closest('.change-map-mark') || event.button !== 0) return;
+    event.preventDefault();
+    map.setPointerCapture(event.pointerId);
+    scrollFromPointer(event);
+  });
+  map.addEventListener('pointermove', event => { if (map.hasPointerCapture(event.pointerId)) scrollFromPointer(event); });
+  map.addEventListener('wheel', event => { event.preventDefault(); window.scrollBy({top:event.deltaY, behavior:'instant'}); }, {passive:false});
+  map.addEventListener('keydown', event => {
+    if (event.target !== map) return;
+    const moves = {ArrowDown:80, ArrowUp:-80, PageDown:window.innerHeight * .8, PageUp:-window.innerHeight * .8};
+    if (event.key in moves) { event.preventDefault(); window.scrollBy({top:moves[event.key], behavior:'instant'}); }
+    else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); window.scrollTo({top:event.key === 'Home' ? 0 : document.documentElement.scrollHeight, behavior:'instant'}); }
+  });
+  document.querySelector('.ticket-import').addEventListener('toggle', schedule, true);
+  schedule();
+})();
+
 // Track changes
 document.querySelectorAll('.track-change').forEach(el => {
   el.addEventListener('change', () => markChanged(el.closest('.data-row')));
 });
+function clearPendingTicketAssignments(registrationId, journeyId, pnr, serial) {
+  const payloadInput = document.getElementById('ticket-payload');
+  const payload = JSON.parse(payloadInput.value || '[]');
+  payload.forEach((ticket, ticketIndex) => {
+    if (ticket.journey_id !== journeyId || (pnr && ticket.pnr !== pnr)) return;
+    (ticket.passengers || []).forEach((passenger, passengerIndex) => {
+      if (passenger.registration !== registrationId || (serial && String(passenger.serial_number) !== String(serial))) return;
+      passenger.registration = '';
+      const select = document.querySelector(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index="${passengerIndex}"] .ticket-match`);
+      if (select) { select.value = ''; select.dispatchEvent(new Event('change')); }
+    });
+  });
+  payloadInput.value = JSON.stringify(payload);
+}
 document.addEventListener('click', e => {
+  if (e.target.classList.contains('ticket-segment-remove')) {
+    const segment = e.target.closest('.ticket-assignment');
+    const box = segment.closest('.entry-box');
+    const row = segment.closest('.data-row');
+    if (!confirm('Remove this ticket assignment for this devotee? Other passengers on the PNR are not affected.')) return;
+    if (window.rollbackPendingTicketCard?.(box, segment)) return;
+    window.beginSavedTicketRemoval?.(row, box, segment);
+    window.syncTicketReviewRemoval?.(row.dataset.regId, box.dataset.journeyId, segment.dataset.pnr, segment.dataset.serial);
+    window.noteSavedTicketRemoval?.([segment.dataset.passengerId].filter(Boolean));
+    if (segment.dataset.passengerId) {
+      const removedInput = document.getElementById('removed-ticket-passengers');
+      const removed = JSON.parse(removedInput.value || '[]');
+      if (!removed.includes(segment.dataset.passengerId)) removed.push(segment.dataset.passengerId);
+      removedInput.value = JSON.stringify(removed);
+    }
+    clearPendingTicketAssignments(row.dataset.regId, box.dataset.journeyId, segment.dataset.pnr, segment.dataset.serial);
+    const vehicle = box.querySelector('input[name^="veh_"], input[name^="new_veh_"]');
+    const seat = box.querySelector('input[name^="seat_"], input[name^="new_seat_"]');
+    if (vehicle && vehicle.value === segment.dataset.pnr) { vehicle.value = ''; if (seat) seat.value = ''; }
+    segment.remove();
+    updateJourneyLegacyFields(box);
+    row.querySelector('.row-select').checked = true;
+    markChanged(row); updateSelection();
+    window.finishSavedTicketRemoval?.();
+    return;
+  }
   if (e.target.classList.contains('remove-btn')) {
     const row = e.target.closest('.data-row');
-    e.target.closest('.entry-box').remove();
+    const box = e.target.closest('.entry-box');
+    if (box.dataset.journeyId) {
+      if (!confirm('Remove this journey and its ticket assignments for this devotee?')) return;
+      if (window.rollbackPendingTicketCard?.(box)) return;
+      window.beginSavedTicketRemoval?.(row, box);
+      window.syncTicketReviewRemoval?.(row.dataset.regId, box.dataset.journeyId);
+      window.noteSavedTicketRemoval?.(Array.from(box.querySelectorAll('.ticket-assignment[data-passenger-id]'), item => item.dataset.passengerId));
+      clearPendingTicketAssignments(row.dataset.regId, box.dataset.journeyId);
+    }
+    box.remove();
+    row.querySelector('.row-select').checked = true;
     markChanged(row);
+    updateSelection();
+    window.finishSavedTicketRemoval?.();
   }
 });
 
@@ -411,6 +809,7 @@ if (window.location.search.includes('saved=1')) {
   document.querySelectorAll('.data-row').forEach(r => {
     r.style.backgroundColor = '';
     r.classList.remove('changed');
+    syncRowUndoButton(r);
   });
   disableSaveButton();
 }
@@ -434,6 +833,238 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
   const error = byId('ticket-error');
   const csrf = document.querySelector('#bulkForm [name=csrfmiddlewaretoken]').value;
   let ticket = null;
+  let tickets = [];
+  let journeyBounds = null;
+  let journeyEditorMode = 'add';
+  let lastSuggestedGroup = null;
+  let confirmedJourneyId = '';
+  let savedPoolTickets = [];
+  const pendingSavedRemovalIds = new Set();
+  let savedRemovalUndo = null;
+  let recordingSavedRemoval = false;
+  window.noteSavedTicketRemoval = ids => {
+    ids.forEach(id => pendingSavedRemovalIds.add(id));
+    updatePoolMatchPreview();
+  };
+  const pendingTicketLines = new Map();
+  const ticketRowSnapshots = new Map();
+  const removalUndoControls = document.createElement('div'); removalUndoControls.className = 'ticket-removal-undo';
+  const removalUndoButton = document.createElement('button'); removalUndoButton.type = 'button'; removalUndoButton.textContent = '↶'; removalUndoButton.title = 'Undo removal'; removalUndoButton.setAttribute('aria-label', 'Undo removal');
+  const removalUndoMessage = document.createElement('span'); removalUndoMessage.setAttribute('role', 'status');
+  removalUndoControls.append(removalUndoButton, removalUndoMessage);
+  window.beginSavedTicketRemoval = (row, box, segment = null) => {
+    const removedNodes = segment ? [segment] : Array.from(box.querySelectorAll('.ticket-assignment[data-passenger-id]'));
+    const ids = removedNodes.map(node => node.dataset.passengerId).filter(Boolean);
+    recordingSavedRemoval = Boolean(ids.length);
+    if (!recordingSavedRemoval) return;
+    const vehicle = box.querySelector('input[name^="veh_"], input[name^="new_veh_"]');
+    const seat = box.querySelector('input[name^="seat_"], input[name^="new_seat_"]');
+    const registrationId = row.dataset.regId;
+    const matches = [];
+    tickets.forEach((ticket, ticketIndex) => ticket.passengers.forEach((passenger, passengerIndex) => {
+      if (!removedNodes.some(node => node.dataset.pnr === ticket.pnr && String(node.dataset.serial) === String(passenger.serial_number))) return;
+      const select = document.querySelector(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index="${passengerIndex}"] .ticket-match`);
+      if (select && select.value === registrationId) matches.push({select, value: select.value, userChanged: select.dataset.userChanged});
+    }));
+    savedRemovalUndo = {
+      row, box, segment, parent: segment ? segment.parentElement : box.parentElement,
+      next: segment ? segment.nextSibling : box.nextSibling,
+      ids, removedKeys: removedNodes.map(node => `${node.dataset.pnr}|${node.dataset.serial}`),
+      existingPendingRemovals: new Set(pendingSavedRemovalIds),
+      checked: row.querySelector('.row-select').checked, changed: row.classList.contains('changed'),
+      background: row.style.backgroundColor, vehicle, seat, vehicleValue: vehicle?.value, seatValue: seat?.value,
+      existingRemovals: new Set(JSON.parse(byId('removed-ticket-passengers').value || '[]')),
+      payloadBefore: JSON.parse(byId('ticket-payload').value || '[]'), matches, editedAfter: false,
+    };
+  };
+  window.finishSavedTicketRemoval = () => {
+    if (!recordingSavedRemoval || !savedRemovalUndo) return;
+    recordingSavedRemoval = false;
+    savedRemovalUndo.matches.forEach(match => { match.version = match.select.dataset.changeVersion; });
+  };
+  removalUndoButton.addEventListener('click', () => {
+    const undo = savedRemovalUndo;
+    if (!undo || !undo.parent.isConnected || undo.matches.some(match => !match.select.isConnected || match.select.value || match.select.dataset.changeVersion !== match.version)) {
+      removalUndoMessage.textContent = 'Cannot undo safely because the ticket review changed. Refresh to restore unsaved removals.';
+      return;
+    }
+    const node = undo.segment || undo.box;
+    if (node.isConnected) { removalUndoMessage.textContent = 'Cannot undo: this assignment is already present.'; return; }
+    undo.parent.insertBefore(node, undo.next?.parentNode === undo.parent ? undo.next : null);
+    if (undo.vehicle && !undo.vehicle.value) undo.vehicle.value = undo.vehicleValue || '';
+    if (undo.seat && !undo.seat.value) undo.seat.value = undo.seatValue || '';
+    updateJourneyLegacyFields(undo.box);
+    const removed = JSON.parse(byId('removed-ticket-passengers').value || '[]').filter(id => !undo.ids.includes(id) || undo.existingRemovals.has(id));
+    byId('removed-ticket-passengers').value = JSON.stringify(removed);
+    const payload = JSON.parse(byId('ticket-payload').value || '[]');
+    undo.payloadBefore.forEach(previous => {
+      const current = payload.find(item => item.pnr === previous.pnr && item.journey_id === previous.journey_id);
+      if (!current) return;
+      (previous.passengers || []).forEach(oldPassenger => {
+        if (oldPassenger.registration !== undo.row.dataset.regId || !undo.removedKeys.includes(`${previous.pnr}|${oldPassenger.serial_number}`)) return;
+        const target = (current.passengers || []).find(passenger => String(passenger.serial_number) === String(oldPassenger.serial_number));
+        if (target && !target.registration) target.registration = oldPassenger.registration;
+      });
+    });
+    byId('ticket-payload').value = JSON.stringify(payload);
+    undo.ids.forEach(id => { if (!undo.existingPendingRemovals.has(id)) pendingSavedRemovalIds.delete(id); });
+    undo.matches.forEach(match => {
+      match.select.value = match.value;
+      match.select.dataset.userChanged = match.userChanged;
+      match.select.dataset.automaticChange = 'true';
+      match.select.dispatchEvent(new Event('change'));
+      delete match.select.dataset.automaticChange;
+    });
+    if (!undo.editedAfter) {
+      undo.row.querySelector('.row-select').checked = undo.checked;
+      undo.row.classList.toggle('changed', undo.changed);
+      undo.row.style.backgroundColor = undo.background;
+      syncRowUndoButton(undo.row);
+    }
+    savedRemovalUndo = null;
+    removalUndoControls.remove();
+    updateSelection();
+    if (document.querySelector('.data-row.changed')) enableSaveButton(); else disableSaveButton();
+    updatePoolMatchPreview();
+  });
+  function rememberTicketRow(row) {
+    if (!ticketRowSnapshots.has(row)) ticketRowSnapshots.set(row, {
+      checked: row.querySelector('.row-select').checked,
+      changed: row.classList.contains('changed'),
+      background: row.style.backgroundColor,
+      editedAfterApply: false,
+    });
+  }
+  function noteIndependentRowEdit(event) {
+    if (!event.isTrusted) return;
+    if (event.target.id === 'selectAll') {
+      ticketRowSnapshots.forEach(snapshot => { snapshot.editedAfterApply = true; });
+      if (savedRemovalUndo && !recordingSavedRemoval) savedRemovalUndo.editedAfter = true;
+      return;
+    }
+    const row = event.target.closest('.data-row');
+    if (savedRemovalUndo && !recordingSavedRemoval && row === savedRemovalUndo.row) savedRemovalUndo.editedAfter = true;
+    const snapshot = row && ticketRowSnapshots.get(row);
+    if (snapshot) snapshot.editedAfterApply = true;
+  }
+  document.getElementById('bulkForm').addEventListener('input', noteIndependentRowEdit, true);
+  document.getElementById('bulkForm').addEventListener('change', noteIndependentRowEdit, true);
+  document.getElementById('bulkForm').addEventListener('click', event => {
+    const button = event.target.closest('.remove-btn, .ticket-segment-remove');
+    const box = button?.closest('.entry-box');
+    const segment = button?.closest('.ticket-assignment');
+    const pendingUndo = box && (box.dataset.ticketCreated === 'true' || (segment && !segment.dataset.passengerId && Array.from(pendingTicketLines.values()).some(change => change.line === segment)));
+    if (button && !pendingUndo) noteIndependentRowEdit(event);
+  }, true);
+  document.getElementById('bulkForm').addEventListener('click', event => {
+    const button = event.target.closest('.row-undo');
+    if (!button) return;
+    const row = button.closest('.data-row');
+    const registrationId = row.dataset.regId;
+    const original = originalBulkRows.get(registrationId);
+    if (!original || !confirm('Undo all unsaved changes for this devotee, including ticket, journey and accommodation changes?')) return;
+
+    const savedPassengerIds = new Set(Array.from(original.querySelectorAll('.ticket-assignment[data-passenger-id]'), node => node.dataset.passengerId));
+    byId('removed-ticket-passengers').value = JSON.stringify(JSON.parse(byId('removed-ticket-passengers').value || '[]').filter(id => !savedPassengerIds.has(id)));
+    savedPassengerIds.forEach(id => pendingSavedRemovalIds.delete(id));
+
+    const payload = JSON.parse(byId('ticket-payload').value || '[]');
+    payload.forEach(item => (item.passengers || []).forEach(passenger => {
+      if (passenger.registration === registrationId) passenger.registration = '';
+      if (passenger.assigned_registration === registrationId && passenger.explicit_unassign) passenger.explicit_unassign = false;
+    }));
+    byId('ticket-payload').value = JSON.stringify(payload.filter(item => (item.passengers || []).some(passenger => passenger.registration || passenger.explicit_unassign)));
+
+    tickets.forEach((current, ticketIndex) => current.passengers.forEach((passenger, passengerIndex) => {
+      const select = document.querySelector(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index="${passengerIndex}"] .ticket-match`);
+      if (!select) return;
+      const wasAssignedHere = passenger.already_assigned && passenger.assigned_registration === registrationId;
+      if (select.value !== registrationId && !(wasAssignedHere && !select.value)) return;
+      select.value = passenger.already_assigned ? passenger.assigned_registration : '';
+      select.dataset.userChanged = 'false';
+      select.dataset.automaticChange = 'true';
+      select.dispatchEvent(new Event('change'));
+      delete select.dataset.automaticChange;
+    }));
+
+    for (const [key, change] of pendingTicketLines) {
+      if (change.box.closest('.data-row') === row) pendingTicketLines.delete(key);
+    }
+    ticketRowSnapshots.delete(row);
+    if (savedRemovalUndo?.row === row) { savedRemovalUndo = null; recordingSavedRemoval = false; removalUndoControls.remove(); }
+
+    const restored = original.cloneNode(true);
+    row.replaceWith(restored);
+    restored.querySelectorAll('.track-change').forEach(element => element.addEventListener('change', () => markChanged(restored)));
+    restored.querySelectorAll('.ticket-segment-assignments').forEach(sortJourneyTicketSegments);
+    syncRowUndoButton(restored);
+    updateSelection();
+    if (document.querySelector('.data-row.changed')) enableSaveButton(); else disableSaveButton();
+    updatePoolMatchPreview();
+  });
+  window.syncTicketReviewRemoval = (registrationId, journeyId, pnr, serial, restoreSaved = false) => {
+    tickets.forEach((current, ticketIndex) => {
+      if (current.saved_journey_id !== journeyId && confirmedJourneyId !== journeyId) return;
+      if (pnr && current.pnr !== pnr) return;
+      current.passengers.forEach((passenger, passengerIndex) => {
+        if (serial && String(passenger.serial_number) !== String(serial)) return;
+        const select = document.querySelector(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index="${passengerIndex}"] .ticket-match`);
+        if (select && select.value === registrationId) {
+          if (restoreSaved && passenger.already_assigned) {
+            select.value = passenger.assigned_registration;
+            select.dataset.userChanged = 'false';
+            select.dataset.automaticChange = 'true';
+            select.dispatchEvent(new Event('change'));
+            delete select.dataset.automaticChange;
+          } else { select.value = ''; select.dispatchEvent(new Event('change')); }
+        }
+      });
+    });
+  };
+  window.rollbackPendingTicketCard = (box, segment = null) => {
+    if (!box || (!segment && box.dataset.ticketCreated !== 'true') || (segment && segment.dataset.passengerId)) return false;
+    const changes = Array.from(pendingTicketLines.entries()).filter(([, change]) => change.box === box && (!segment || change.line === segment));
+    if (!changes.length) return false;
+    const row = box.closest('.data-row');
+    const registrationId = row.dataset.regId;
+    const payload = JSON.parse(byId('ticket-payload').value || '[]');
+    changes.forEach(([key, change]) => {
+      window.syncTicketReviewRemoval(registrationId, box.dataset.journeyId, change.pnr, change.line.dataset.serial, true);
+      payload.forEach(item => {
+        if (item.pnr !== change.pnr || item.journey_id !== box.dataset.journeyId) return;
+        (item.passengers || []).forEach(passenger => {
+          if (String(passenger.serial_number) === String(change.line.dataset.serial) && passenger.registration === registrationId) passenger.registration = '';
+        });
+      });
+      if (change.line.isConnected) {
+        if (change.original) change.line.replaceWith(change.original); else change.line.remove();
+      }
+      if (change.vehicle && change.vehicle.value === change.pnr) {
+        const other = payload.flatMap(item => item.journey_id === box.dataset.journeyId ? (item.passengers || []).filter(passenger => passenger.registration === registrationId).map(passenger => ({pnr: item.pnr, seat: passenger.seat})) : [])[0];
+        change.vehicle.value = change.previousVehicle || other?.pnr || '';
+        if (change.seat && change.seat.value === change.appliedSeat && !change.previousVehicle) change.seat.value = other?.seat || change.previousSeat;
+      }
+      pendingTicketLines.delete(key);
+    });
+    if (box.dataset.ticketCreated === 'true' && !box.querySelector('.ticket-assignment')) box.remove();
+    else updateJourneyLegacyFields(box);
+    byId('ticket-payload').value = JSON.stringify(payload);
+    const stillAffected = payload.some(item => (item.passengers || []).some(passenger => passenger.registration === registrationId || (passenger.explicit_unassign && passenger.assigned_registration === registrationId)));
+    const snapshot = ticketRowSnapshots.get(row);
+    if (!stillAffected && snapshot) {
+      if (!snapshot.editedAfterApply && row.isConnected) {
+        row.querySelector('.row-select').checked = snapshot.checked;
+        row.classList.toggle('changed', snapshot.changed);
+        row.style.backgroundColor = snapshot.background;
+        syncRowUndoButton(row);
+      }
+      ticketRowSnapshots.delete(row);
+    }
+    updateSelection();
+    if (document.querySelector('.data-row.changed')) enableSaveButton(); else disableSaveButton();
+    message('Pending ticket assignment removed. Saved assignments were not changed.', byId('ticket-apply-message'));
+    return true;
+  };
   const message = (value, target = error) => { target.textContent = value; };
   async function post(url, options) {
     const response = await fetch(url, {method: 'POST', headers: {'X-CSRFToken': csrf, ...(options.headers || {})}, body: options.body});
@@ -443,46 +1074,692 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
     if (!contentType.includes('application/json')) throw new Error('Unexpected server response. Check that you are logged in and refresh the page.');
     return data;
   }
-  byId('ticket-read').addEventListener('click', async () => {
-    const file = byId('ticket-file').files[0];
-    if (!file) { message('Choose a PDF first.'); return; }
-    byId('ticket-read').disabled = true;
+  function renderTicketPassengers() {
+    const tbody = byId('ticket-passengers'); tbody.replaceChildren();
+    tickets.forEach((currentTicket, ticketIndex) => {
+      const heading = document.createElement('tr'); heading.className = 'ticket-group-row';
+      heading.dataset.ticketIndex = ticketIndex;
+      const title = document.createElement('th'); title.colSpan = 3; title.scope = 'colgroup';
+      title.textContent = `Ticket ${ticketIndex + 1}: ${currentTicket.from_location} → ${currentTicket.to_location} · PNR ${currentTicket.pnr}`;
+      heading.appendChild(title); tbody.appendChild(heading);
+      currentTicket.passengers.forEach((passenger, passengerIndex) => {
+      const row = document.createElement('tr');
+      row.dataset.ticketIndex = ticketIndex;
+      row.dataset.passengerIndex = passengerIndex;
+      const name = document.createElement('td');
+      const nameContent = document.createElement('div'); nameContent.className = 'ticket-passenger-name';
+      const number = document.createElement('span'); number.className = 'ticket-passenger-number'; number.textContent = `P${passenger.serial_number || passengerIndex + 1}`;
+      const passengerName = document.createElement('span'); passengerName.textContent = passenger.name;
+      nameContent.append(number, passengerName); name.appendChild(nameContent);
+      const status = document.createElement('td');
+      const seatControls = document.createElement('div'); seatControls.className = 'ticket-seat-controls';
+      const seatStatus = document.createElement('span'); seatStatus.className = 'ticket-seat-status'; seatStatus.textContent = passenger.seat ? 'Confirmed' : (passenger.status || 'Seat unavailable');
+      seatControls.appendChild(seatStatus);
+      const seat = document.createElement('input'); seat.className = 'ticket-seat'; seat.value = passenger.seat || ''; seat.maxLength = 50; seat.size = 12; seat.disabled = !passenger.seat;
+      seat.dataset.initialValue = seat.value.trim();
+      seat.setAttribute('aria-label', `Seat for ${passenger.name}`);
+      if (passenger.seat) seatControls.appendChild(seat);
+      status.appendChild(seatControls);
+      const match = document.createElement('td');
+      const select = document.createElement('select'); select.className = 'ticket-match';
+      select.setAttribute('aria-label', `Registered devotee for ${passenger.name}`);
+      select.add(new Option('Do not assign / choose a devotee', ''));
+      currentTicket.registrations.forEach(reg => select.add(new Option(`${reg.name}${reg.member_id ? ` (${reg.member_id})` : ''}`, reg.id)));
+      if (passenger.suggested_registration) select.value = passenger.suggested_registration;
+      const matchStatus = document.createElement('span'); matchStatus.className = 'ticket-match-status';
+      const updateMatchStatus = () => {
+        const saved = passenger.already_assigned && (select.value === passenger.assigned_registration || (!select.value && select.dataset.userChanged !== 'true'));
+        const pendingRemoval = passenger.already_assigned && select.dataset.userChanged === 'true' && !select.value;
+        matchStatus.textContent = saved ? (select.value ? 'Saved' : 'Saved · devotee not in list') : (select.value ? 'Pending save' : (pendingRemoval ? 'Removal pending' : 'Unassigned'));
+        matchStatus.classList.toggle('is-assigned', Boolean(saved));
+        matchStatus.classList.toggle('is-pending', Boolean(!saved && (select.value || pendingRemoval)));
+      };
+      select.dataset.noSeat = passenger.seat ? 'false' : 'true';
+      select.dataset.changeVersion = '0';
+      select.dataset.userChanged = 'false';
+      const undoMatch = document.createElement('button'); undoMatch.type = 'button'; undoMatch.className = 'ticket-match-undo'; undoMatch.textContent = '↶'; undoMatch.title = 'Undo last mapping change'; undoMatch.hidden = true;
+      undoMatch.setAttribute('aria-label', `Undo last mapping change for ${passenger.name}`);
+      const matchHistory = [];
+      let previousValue = select.value;
+      let previousUserChanged = select.dataset.userChanged;
+      select.addEventListener('change', () => {
+        if (select.dataset.rowUndo !== 'true' && select.value !== previousValue) {
+          matchHistory.push({value: previousValue, userChanged: previousUserChanged});
+        }
+        if (select.dataset.automaticChange !== 'true') select.dataset.userChanged = 'true';
+        previousValue = select.value;
+        previousUserChanged = select.dataset.userChanged;
+        undoMatch.hidden = matchHistory.length === 0;
+        select.dataset.changeVersion = String(Number(select.dataset.changeVersion) + 1);
+        updateMatchStatus();
+        updateMatchCount();
+      });
+      undoMatch.addEventListener('click', () => {
+        const previous = matchHistory.pop();
+        if (!previous) return;
+        select.value = previous.value;
+        select.dataset.userChanged = previous.userChanged;
+        select.dataset.rowUndo = 'true';
+        select.dataset.automaticChange = 'true';
+        select.dispatchEvent(new Event('change'));
+        delete select.dataset.rowUndo;
+        delete select.dataset.automaticChange;
+        if (byId('ticket-payload').value !== '[]') message('Mapping changed. Apply matches again before saving.', byId('ticket-apply-message'));
+      });
+      const controls = document.createElement('div'); controls.className = 'ticket-match-controls';
+      controls.append(select, undoMatch, matchStatus);
+      if (tickets.length > 1) addPassengerFillActions(controls, select, passenger, ticketIndex);
+      match.appendChild(controls);
+      updateMatchStatus();
+      row.append(name, status, match); tbody.appendChild(row);
+      });
+    });
+    updateMatchCount();
+  }
+  function updateMatchCount() {
+    const matches = Array.from(document.querySelectorAll('#ticket-passengers .ticket-match'));
+    const selected = matches.filter(select => select.value && !select.disabled).length;
+    const unavailable = matches.filter(select => select.dataset.noSeat === 'true').length;
+    const unassigned = matches.length - selected;
+    byId('ticket-match-count').textContent = `${selected} selected · ${unassigned} unassigned${unavailable ? ` · ${unavailable} without a confirmed seat` : ''}`;
+    updatePoolMatchPreview();
+  }
+  function updatePoolMatchPreview() {
+    let attention = 0;
+    const matchingVisible = !byId('ticket-passenger-step').hidden;
+    savedPoolTickets.forEach(item => {
+      const remaining = [...item.unmatched_names];
+      let pendingAssignments = 0;
+      let pendingRemovals = 0;
+      const savedRemovals = (item.assigned_passengers || []).filter(passenger => pendingSavedRemovalIds.has(passenger.id));
+      const removedSerials = new Set(savedRemovals.map(passenger => String(passenger.serial_number)));
+      const ticketIndex = tickets.findIndex(current => current.pool_entry_id === item.id);
+      if (matchingVisible && ticketIndex >= 0) {
+        tickets[ticketIndex].passengers.forEach((passenger, passengerIndex) => {
+          if (removedSerials.has(String(passenger.serial_number))) return;
+          const row = document.querySelector(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index="${passengerIndex}"]`);
+          const select = row?.querySelector('.ticket-match');
+          const index = remaining.indexOf(passenger.name);
+          if (select?.value && index >= 0) { remaining.splice(index, 1); pendingAssignments++; }
+          else if (passenger.already_assigned && select?.dataset.userChanged === 'true' && !select.value && index < 0) { remaining.push(passenger.name); pendingRemovals++; }
+        });
+      }
+      savedRemovals.forEach(passenger => { remaining.push(passenger.name || `Passenger ${passenger.serial_number}`); pendingRemovals++; });
+      if (!item.journey_id || remaining.length) attention++;
+      document.querySelectorAll('.ticket-pool-item').forEach(box => {
+        if (box.dataset.ticketId !== item.id) return;
+        box.dataset.unassignedCount = String(remaining.length);
+        box.dataset.showAsComplete = String(Boolean(item.journey_id && !item.unmatched_names.length && !pendingRemovals));
+        const status = box.querySelector('.ticket-pool-unassigned');
+        status.textContent = remaining.length ? `Unassigned (${remaining.length}): ${remaining.join(', ')}` : 'No unassigned passengers';
+        if (pendingAssignments) status.textContent += ` · ${pendingAssignments} selected, pending save`;
+        if (pendingRemovals) status.textContent += ` · ${pendingRemovals} removal${pendingRemovals === 1 ? '' : 's'} pending save`;
+        status.classList.toggle('is-complete', !remaining.length);
+      });
+    });
+    document.querySelectorAll('[data-pool-list]').forEach(list => {
+      const focused = list.contains(document.activeElement) ? document.activeElement : null;
+      const groups = Array.from(list.querySelectorAll(':scope > .ticket-pool-group'));
+      groups.forEach(group => {
+        const complete = group.querySelector('.ticket-pool-complete');
+        const completeItems = complete.querySelector('.ticket-pool-complete-items');
+        Array.from(group.querySelectorAll('.ticket-pool-item')).forEach(item => {
+          if (item.dataset.showAsComplete === 'true' && item.parentElement !== completeItems) completeItems.appendChild(item);
+          else if (item.dataset.showAsComplete !== 'true' && item.parentElement !== group) group.insertBefore(item, complete);
+        });
+        complete.hidden = !completeItems.children.length;
+        complete.querySelector('summary').textContent = `Fully assigned (${completeItems.children.length})`;
+        const compareTickets = (a, b) => (a.dataset.travelOrder || '9999').localeCompare(b.dataset.travelOrder || '9999') || Number(b.dataset.unassignedCount) - Number(a.dataset.unassignedCount) || Number(a.dataset.sortIndex) - Number(b.dataset.sortIndex);
+        const items = Array.from(group.querySelectorAll(':scope > .ticket-pool-item'));
+        const sorted = [...items].sort(compareTickets);
+        if (sorted.some((item, index) => item !== items[index])) sorted.forEach(item => group.insertBefore(item, group.querySelector('.ticket-pool-complete')));
+        const completed = group.querySelector('.ticket-pool-complete-items');
+        if (completed) {
+          const completeItems = Array.from(completed.children);
+          const sortedComplete = [...completeItems].sort(compareTickets);
+          if (sortedComplete.some((item, index) => item !== completeItems[index])) sortedComplete.forEach(item => completed.appendChild(item));
+        }
+        group.dataset.unassignedCount = String(sorted.length ? Number(sorted[0].dataset.unassignedCount) : 0);
+      });
+      if (focused?.isConnected && document.activeElement !== focused) focused.focus({preventScroll: true});
+    });
+    document.querySelectorAll('.ticket-pool-count').forEach(node => { node.textContent = `(${savedPoolTickets.length} saved · ${attention} need attention${matchingVisible && tickets.length ? ' in preview' : ''})`; });
+  }
+  function addPassengerFillActions(container, sourceSelect, sourcePassenger, sourceTicketIndex) {
+    const actions = document.createElement('div'); actions.className = 'ticket-row-match-actions'; actions.hidden = true;
+    const fill = document.createElement('button'); fill.type = 'button'; fill.textContent = 'Fill across tickets';
+    const undo = document.createElement('button'); undo.type = 'button'; undo.textContent = 'Undo fill'; undo.hidden = true;
+    const feedback = document.createElement('span'); feedback.className = 'ticket-row-match-message'; feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
+    const normalizeName = name => (name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    let filledSelections = [];
+    fill.disabled = sourceSelect.disabled || !sourceSelect.value;
+    sourceSelect.addEventListener('change', () => {
+      if (sourceSelect.dataset.automaticChange === 'true') return;
+      fill.disabled = sourceSelect.disabled || !sourceSelect.value;
+      actions.hidden = !sourceSelect.value && filledSelections.length === 0;
+    });
+    fill.addEventListener('click', () => {
+      sourceTicketIndex = Number(sourceSelect.closest('tr').dataset.ticketIndex);
+      const name = normalizeName(sourcePassenger.name);
+      const registration = sourceSelect.value;
+      if (!name || !registration) return;
+      const sourceNames = tickets[sourceTicketIndex].passengers.filter(passenger => normalizeName(passenger.name) === name);
+      if (sourceNames.length !== 1) { feedback.textContent = 'This name appears more than once on this ticket; match manually.'; return; }
+      let filled = 0;
+      tickets.forEach((currentTicket, ticketIndex) => {
+        if (ticketIndex === sourceTicketIndex) return;
+        const matches = currentTicket.passengers.map((passenger, index) => ({passenger, index})).filter(item => normalizeName(item.passenger.name) === name);
+        if (matches.length !== 1) return;
+        const row = document.querySelector(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index="${matches[0].index}"]`);
+        const target = row?.querySelector('.ticket-match');
+        if (!target || target.disabled || target.value === registration || !Array.from(target.options).some(option => option.value === registration)) return;
+        const otherRows = document.querySelectorAll(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"] .ticket-match`);
+        if (Array.from(otherRows).some(other => other !== target && other.value === registration)) return;
+        let change = filledSelections.find(entry => entry.select === target);
+        if (!change || change.version !== target.dataset.changeVersion) {
+          filledSelections = filledSelections.filter(entry => entry.select !== target);
+          change = {select: target, previousValue: target.value};
+          filledSelections.push(change);
+        }
+        change.value = registration;
+        target.value = registration;
+        target.dataset.automaticChange = 'true';
+        target.dispatchEvent(new Event('change'));
+        delete target.dataset.automaticChange;
+        change.version = target.dataset.changeVersion;
+        filled++;
+      });
+      undo.hidden = filledSelections.length === 0;
+      updateMatchCount();
+      feedback.textContent = filled ? `Updated ${filled} matching passenger(s).` : 'No eligible matching passengers found.';
+      if (filled && byId('ticket-payload').value !== '[]') feedback.textContent += ' Apply matches again before saving.';
+    });
+    undo.addEventListener('click', () => {
+      let reverted = 0;
+      filledSelections.forEach(entry => {
+        if (entry.select.isConnected && entry.select.value === entry.value && entry.select.dataset.changeVersion === entry.version) {
+          entry.select.value = entry.previousValue;
+          entry.select.dataset.automaticChange = 'true';
+          entry.select.dispatchEvent(new Event('change'));
+          delete entry.select.dataset.automaticChange;
+          reverted++;
+        }
+      });
+      filledSelections = [];
+      undo.hidden = true;
+      updateMatchCount();
+      feedback.textContent = `Undid ${reverted} match(es).`;
+      if (reverted && byId('ticket-payload').value !== '[]') feedback.textContent += ' Apply matches again before saving.';
+    });
+    actions.append(fill, undo); container.append(actions, feedback);
+  }
+  function renderTicketSegments(groups, warning) {
+    const container = byId('ticket-segments'); container.replaceChildren();
+    tickets.forEach((currentTicket, index) => {
+      const card = document.createElement('div'); card.className = 'ticket-segment';
+      card.dataset.ticketIndex = index;
+      const title = document.createElement('strong'); title.textContent = `Ticket ${index + 1} · PNR ${currentTicket.pnr}`;
+      const route = document.createElement('span'); route.textContent = `${currentTicket.from_location} → ${currentTicket.to_location}`;
+      const detail = document.createElement('small'); detail.textContent = `Train ${currentTicket.train_number} · ${currentTicket.passengers.length} passenger(s)${currentTicket.source_file ? ` · ${currentTicket.source_file}` : ''}`;
+      card.append(title, route, detail); container.appendChild(card);
+    });
+    if (groups.length > 1 || warning) {
+      const note = document.createElement('p'); note.className = 'ticket-hint';
+      note.textContent = groups.length > 1 ? 'These tickets may belong to different journeys. Apply is unavailable until they are processed separately.' : `Route check unavailable: ${warning}. Verify the journey manually.`;
+      container.appendChild(note);
+    }
+  }
+  function stationFor(value) {
+    const code = (value.match(/\(([A-Z0-9]+)\)\s*$/i) || [])[1];
+    return (ticket?.route_stations || []).find(station => code && station.code.toUpperCase() === code.toUpperCase());
+  }
+  function scheduleFor(station, field) {
+    const anchor = ticket && stationFor(ticket.from_location);
+    const anchorDay = Number(anchor?.day);
+    const stationDay = Number(station?.day);
+    const time = station?.[field];
+    if (!ticket?.journey_date || !Number.isInteger(anchorDay) || anchorDay < 1 ||
+        !Number.isInteger(stationDay) || stationDay < 1 || !/^\d{2}:\d{2}$/.test(time || '')) return '';
+    const date = new Date(`${ticket.journey_date}T12:00:00`);
+    if (Number.isNaN(date.getTime())) return '';
+    date.setDate(date.getDate() + stationDay - anchorDay);
+    const pad = value => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${time}`;
+  }
+  function updateRouteSchedule(side) {
+    const station = stationFor(byId(`ticket-${side}`).value);
+    const value = scheduleFor(station, side === 'from' ? 'departure' : 'arrival');
+    byId(side === 'from' ? 'ticket-start' : 'ticket-end').value = value;
+    byId('ticket-route-message').textContent = value ? 'Scheduled times are suggestions; please verify them before saving.' : 'Schedule unavailable for this station. Enter the date and time manually.';
+  }
+  function populateRouteStations() {
+    byId('ticket-route-message').textContent = ticket?.route_stations?.length ? '' : 'Train route unavailable. Enter stations and times manually.';
+    ['from', 'to'].forEach(side => renderStationOptions(side));
+  }
+  function routeIndex(value) {
+    const station = stationFor(value);
+    return station ? ticket.route_stations.indexOf(station) : -1;
+  }
+  function stationAllowed(index) {
+    return !journeyBounds || (index >= journeyBounds.start && index <= journeyBounds.end);
+  }
+  function showStationOptions(side, visible) {
+    byId(`ticket-${side}-options`).hidden = !visible;
+    byId(`ticket-${side}`).setAttribute('aria-expanded', String(visible));
+  }
+  function renderStationOptions(side, filter = '') {
+    const options = byId(`ticket-${side}-options`);
+    options.replaceChildren();
+    const search = filter.trim().toLocaleLowerCase();
+    (ticket?.route_stations || []).forEach((station, index) => {
+      if (search && !station.value.toLocaleLowerCase().includes(search)) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = station.value;
+      button.disabled = !stationAllowed(index);
+      if (button.disabled) button.title = 'Outside the suggested journey';
+      button.addEventListener('click', () => {
+        byId(`ticket-${side}`).value = station.value;
+        showStationOptions(side, false);
+        updateRouteSchedule(side);
+        byId(`ticket-${side}`).focus();
+      });
+      options.appendChild(button);
+    });
+  }
+  ['from', 'to'].forEach(side => {
+    const input = byId(`ticket-${side}`);
+    const toggle = byId(`ticket-${side}-toggle`);
+    toggle.addEventListener('click', () => {
+      const opening = byId(`ticket-${side}-options`).hidden;
+      ['from', 'to'].forEach(other => showStationOptions(other, false));
+      if (opening) {
+        renderStationOptions(side);
+        showStationOptions(side, true);
+        input.focus();
+      }
+    });
+    input.addEventListener('input', event => {
+      renderStationOptions(side, event.target.value);
+      showStationOptions(side, true);
+      const index = routeIndex(event.target.value);
+      if (index >= 0 && stationAllowed(index)) updateRouteSchedule(side);
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Escape') showStationOptions(side, false);
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (byId(`ticket-${side}-options`).hidden) {
+          renderStationOptions(side);
+          showStationOptions(side, true);
+        }
+        byId(`ticket-${side}-options`).querySelector('button:not(:disabled)')?.focus();
+      }
+    });
+  });
+  document.addEventListener('click', event => {
+    if (!event.target.closest('.station-combobox')) ['from', 'to'].forEach(side => showStationOptions(side, false));
+  });
+  function updateJourneyControls() {
+    const selected = Boolean(byId('ticket-journey').value);
+    const editing = !byId('ticket-journey-editor').hidden && journeyEditorMode !== 'view';
+    ['ticket-view-journey', 'ticket-edit-journey', 'ticket-delete-journey'].forEach(id => { if (byId(id)) byId(id).disabled = !selected || editing; });
+    byId('ticket-confirm-journey').disabled = !selected || editing;
+    const confirmed = selected && !editing && confirmedJourneyId === byId('ticket-journey').value;
+    byId('ticket-passenger-step').hidden = !confirmed;
+    byId('ticket-save-step').hidden = !confirmed;
+    updatePoolMatchPreview();
+  }
+  function journeyDetailUrl(id) {
+    return '{% url "admin:yatra_ticket_journey_detail" yatra.id "00000000-0000-0000-0000-000000000000" %}'.replace('00000000-0000-0000-0000-000000000000', id);
+  }
+  function journeyDeleteUrl(id) {
+    return '{% url "admin:yatra_ticket_journey_delete" yatra.id "00000000-0000-0000-0000-000000000000" %}'.replace('00000000-0000-0000-0000-000000000000', id);
+  }
+  function setEditorMode(mode) {
+    journeyEditorMode = mode;
+    byId('ticket-journey-editor-title').textContent = mode === 'add' ? 'Create a new Yatra journey' : mode === 'edit' ? 'Edit selected journey' : 'View selected journey';
+    byId('ticket-journey-editor-hint').textContent = mode === 'add' ? 'Review the suggested route and times. Saving creates this journey immediately.' : mode === 'edit' ? 'This is a shared journey. Saving changes it for everyone assigned to it.' : 'Journey details are read-only in this view.';
+    ['ticket-type', 'ticket-from', 'ticket-to', 'ticket-start', 'ticket-end', 'ticket-from-toggle', 'ticket-to-toggle'].forEach(id => { byId(id).disabled = mode === 'view'; });
+    ['ticket-train-number-label', 'ticket-train-name-label'].forEach(id => { byId(id).hidden = mode !== 'add'; });
+    byId('ticket-create-journey').hidden = mode === 'view';
+    byId('ticket-create-journey').textContent = mode === 'edit' ? 'Save changes' : 'Save new journey';
+    byId('ticket-journey-editor').hidden = false;
+    byId('ticket-journey-view').hidden = true;
+    message('', byId('ticket-journey-message'));
+    updateJourneyControls();
+  }
+  byId('ticket-journey').addEventListener('change', () => {
+    confirmedJourneyId = '';
+    byId('ticket-journey-editor').hidden = true;
+    byId('ticket-journey-view').hidden = true;
+    updateJourneyControls();
+  });
+  byId('ticket-confirm-journey').addEventListener('click', async () => {
+    if (!byId('ticket-journey').value || byId('ticket-confirm-journey').disabled) return;
+    const journeyId = byId('ticket-journey').value;
+    const button = byId('ticket-confirm-journey'); button.disabled = true;
+    try {
+      await post('{% url "admin:yatra_ticket_pool_link" yatra.id %}', {
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({journey_id: journeyId, ticket_ids: tickets.map(item => item.pool_entry_id)}),
+      });
+      if (byId('ticket-journey').value !== journeyId) return;
+      tickets.forEach(item => { item.saved_journey_id = journeyId; });
+      confirmedJourneyId = journeyId;
+      updateJourneyControls();
+      refreshTicketPool();
+      byId('ticket-passenger-step').scrollIntoView({behavior: 'smooth', block: 'start'});
+    } catch (error) { message(error.message || 'Could not link the saved tickets.', byId('ticket-journey-result')); }
+    finally { updateJourneyControls(); }
+  });
+  byId('ticket-cancel-journey').addEventListener('click', () => { byId('ticket-journey-editor').hidden = true; updateJourneyControls(); });
+  if (byId('ticket-add-journey')) byId('ticket-add-journey').addEventListener('click', () => {
+    if (!ticket) return;
+    setEditorMode('add');
+    const group = lastSuggestedGroup;
+    byId('ticket-type').value = '';
+    byId('ticket-from').value = group?.from_location || ticket.from_location;
+    byId('ticket-to').value = group?.to_location || ticket.to_location;
+    byId('ticket-start').value = scheduleFor(stationFor(byId('ticket-from').value), 'departure') || ticket.start_datetime || '';
+    byId('ticket-end').value = scheduleFor(stationFor(byId('ticket-to').value), 'arrival') || (group?.ticket_count === 1 ? ticket.end_datetime : '') || '';
+  });
+  async function openJourney(mode) {
+    const id = byId('ticket-journey').value;
+    if (!id) return;
+    try {
+      const response = await fetch(journeyDetailUrl(id));
+      if (!response.ok) throw new Error('Could not load this journey. Check your permissions and try again.');
+      const journey = await response.json();
+      if (byId('ticket-journey').value !== id) return;
+      if (mode === 'view') {
+        byId('ticket-journey-editor').hidden = true;
+        byId('journey-view-route').textContent = `${journey.type.charAt(0).toUpperCase() + journey.type.slice(1)}: ${journey.from_location} → ${journey.to_location}`;
+        byId('journey-view-start').textContent = journey.start_datetime.replace('T', ' ');
+        byId('journey-view-end').textContent = journey.end_datetime.replace('T', ' ');
+        byId('journey-view-mode').textContent = journey.mode_of_travel || '—';
+        byId('journey-view-remarks').textContent = journey.remarks || '—';
+        byId('ticket-journey-view').hidden = false;
+        updateJourneyControls();
+        return;
+      }
+      setEditorMode(mode);
+      byId('ticket-type').value = journey.type;
+      byId('ticket-from').value = journey.from_location;
+      byId('ticket-to').value = journey.to_location;
+      byId('ticket-start').value = journey.start_datetime;
+      byId('ticket-end').value = journey.end_datetime;
+      message([journey.mode_of_travel, journey.remarks].filter(Boolean).join(' · '), byId('ticket-route-message'));
+    } catch (error) { message(error.message, byId('ticket-journey-result')); }
+  }
+  if (byId('ticket-view-journey')) byId('ticket-view-journey').addEventListener('click', () => openJourney('view'));
+  if (byId('ticket-edit-journey')) byId('ticket-edit-journey').addEventListener('click', () => openJourney('edit'));
+  byId('ticket-close-view').addEventListener('click', () => { byId('ticket-journey-view').hidden = true; });
+  if (byId('ticket-delete-journey')) byId('ticket-delete-journey').addEventListener('click', async () => {
+    const id = byId('ticket-journey').value;
+    if (!id) return;
+    const result = byId('ticket-journey-result');
+    if (document.querySelector('.data-row.changed')) { message('Save your bulk-edit changes before deleting a journey.', result); return; }
+    const button = byId('ticket-delete-journey');
+    button.disabled = true;
+    try {
+      const response = await fetch(journeyDetailUrl(id));
+      if (!response.ok) throw new Error('Could not load this journey. Check your permissions and try again.');
+      const journey = await response.json();
+      if (byId('ticket-journey').value !== id) return;
+      const impact = journey.impact;
+      if (!confirm(`Delete ${journey.from_location} → ${journey.to_location}?\n\nThis permanently deletes the shared journey, ${impact.allocations} devotee journey assignment(s), ${impact.pnrs} PNR record(s), and ${impact.passengers} PNR passenger record(s).`)) return;
+      if (document.querySelector('.data-row.changed')) throw new Error('Save your bulk-edit changes before deleting a journey.');
+      await post(journeyDeleteUrl(id), {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({impact})});
+      document.querySelectorAll('.journey-select, #bulkJourney, #ticket-journey').forEach(select => {
+        Array.from(select.options).filter(option => option.value === id).forEach(option => option.remove());
+      });
+      document.querySelectorAll('.data-row .entry-box[data-journey-id]').forEach(box => { if (box.dataset.journeyId === id) box.remove(); });
+      confirmedJourneyId = '';
+      byId('ticket-journey').value = '';
+      byId('ticket-journey-editor').hidden = true;
+      byId('ticket-journey-view').hidden = true;
+      updateJourneyControls();
+      message('Journey deleted. Choose or add another journey.', result);
+    } catch (error) { message(error.message || 'Could not delete the journey.', result); }
+    finally { updateJourneyControls(); }
+  });
+  function resetTicketReview() {
     byId('ticket-review').hidden = true;
     ticket = null;
+    tickets = [];
+    journeyBounds = null;
+    lastSuggestedGroup = null;
+    confirmedJourneyId = '';
+    byId('ticket-journey-editor').hidden = true;
+    byId('ticket-journey-view').hidden = true;
+    byId('ticket-journey').value = '';
+    updateJourneyControls();
+    byId('ticket-payload').value = '[]';
+    updatePoolMatchPreview();
     message('', byId('ticket-journey-message'));
     message('', byId('ticket-apply-message'));
-    message('Reading ticket…');
-    try {
-      const body = new FormData(); body.append('ticket', file);
-      ticket = await post('{% url "admin:yatra_ticket_preview" yatra.id %}', {body});
+  }
+  function showTicketReview(parsed) {
+      tickets = parsed.tickets || [parsed];
+      const groups = parsed.groups || [];
+      const suggestedGroup = groups.length === 1 ? groups[0] : null;
+      lastSuggestedGroup = suggestedGroup;
+      ticket = tickets[suggestedGroup?.ticket_indexes?.[0] ?? 0];
+      const startIndex = routeIndex(suggestedGroup?.from_location || ticket.from_location);
+      const endIndex = routeIndex(suggestedGroup?.to_location || ticket.to_location);
+      journeyBounds = startIndex >= 0 && endIndex >= startIndex ? {start: startIndex, end: endIndex} : null;
+      populateRouteStations();
+      byId('ticket-apply').disabled = groups.length > 1;
+      renderTicketSegments(groups, parsed.route_warning);
+      if (tickets.length > 1) {
+        byId('ticket-summary').textContent = `${tickets.length} ticket segments found for one logical journey: ${tickets[0].from_location} → ${tickets[tickets.length - 1].to_location}`;
+        byId('ticket-pnr').value = '';
+      }
       byId('ticket-summary').textContent = `Train ${ticket.train_number} ${ticket.train_name} | PNR ${ticket.pnr} | ${ticket.from_location} → ${ticket.to_location} | ${ticket.start_datetime.replace('T', ' ')} to ${ticket.end_datetime.replace('T', ' ')}`;
       byId('ticket-train-number').value = ticket.train_number;
       byId('ticket-train-name').value = ticket.train_name;
-      byId('ticket-pnr').value = ticket.pnr;
-      byId('ticket-from').value = ticket.from_location;
-      byId('ticket-to').value = ticket.to_location;
-      byId('ticket-start').value = ticket.start_datetime;
-      byId('ticket-end').value = ticket.end_datetime;
-      byId('ticket-type').value = '';
-      byId('ticket-journey').value = '';
-      const tbody = byId('ticket-passengers'); tbody.replaceChildren();
-      ticket.passengers.forEach(passenger => {
-        const row = document.createElement('tr');
-        const name = document.createElement('td'); name.textContent = passenger.name;
-        const status = document.createElement('td');
-        status.appendChild(document.createTextNode(passenger.seat ? `${passenger.status} Seat: ` : `${passenger.status} — no confirmed seat; will not be applied`));
-        const seat = document.createElement('input'); seat.className = 'ticket-seat'; seat.value = passenger.seat; seat.maxLength = 50; seat.size = 12; seat.disabled = !passenger.seat;
-        if (passenger.seat) status.appendChild(seat);
-        const match = document.createElement('td');
-        const select = document.createElement('select'); select.className = 'ticket-match';
-        select.add(new Option('Do not assign / choose a devotee', ''));
-        ticket.registrations.forEach(reg => select.add(new Option(`${reg.name}${reg.member_id ? ` (${reg.member_id})` : ''}`, reg.id)));
-        if (passenger.suggested_registration) select.value = passenger.suggested_registration;
-        if (!passenger.seat) select.disabled = true;
-        match.appendChild(select); row.append(name, status, match); tbody.appendChild(row);
+      if (tickets.length === 1) byId('ticket-pnr').value = ticket.pnr;
+      byId('ticket-from').value = suggestedGroup?.from_location || ticket.from_location;
+      byId('ticket-to').value = suggestedGroup?.to_location || ticket.to_location;
+      byId('ticket-start').value = ticket.start_datetime || '';
+      byId('ticket-end').value = suggestedGroup?.ticket_count === 1 ? (ticket.end_datetime || '') : '';
+      if (tickets.length > 1) {
+        byId('ticket-summary').textContent = `${tickets.length} ticket segments found for one logical journey: ${tickets[0].from_location} → ${tickets[tickets.length - 1].to_location}`;
+      }
+      ['from', 'to'].forEach(side => {
+        const station = stationFor(byId(`ticket-${side}`).value);
+        if (station && scheduleFor(station, side === 'from' ? 'departure' : 'arrival')) updateRouteSchedule(side);
       });
+      byId('ticket-type').value = '';
+      const savedJourneys = [...new Set(tickets.map(item => item.saved_journey_id).filter(Boolean))];
+      byId('ticket-journey').value = savedJourneys.length === 1 ? savedJourneys[0] : '';
+      updateJourneyControls();
+      renderTicketPassengers();
+      if (groups.length > 1) {
+        byId('ticket-summary').textContent += ' Multiple logical journey groups were detected. Process these PDFs separately or review the grouping before applying.';
+      }
       byId('ticket-review').hidden = false;
       message('Review every match and journey before applying.');
+  }
+  function canReplaceTicketReview() {
+    if (document.querySelector('.data-row.changed')) {
+      message('Save the current bulk-edit changes before opening other tickets.');
+      return false;
+    }
+    return true;
+  }
+  async function refreshTicketPool() {
+    const lists = document.querySelectorAll('[data-pool-list]');
+    try {
+      const response = await fetch('{% url "admin:yatra_ticket_pool" yatra.id %}');
+      if (!response.ok) throw new Error('Could not load saved tickets.');
+      const data = await response.json();
+      savedPoolTickets = data.tickets;
+      const selectedIds = new Set(Array.from(document.querySelectorAll('.ticket-pool-select:checked'), input => input.value));
+      tickets.forEach(item => { if (item.pool_entry_id) selectedIds.add(item.pool_entry_id); });
+      const expandedGroups = new Set(Array.from(document.querySelectorAll('.ticket-pool-complete[open]'), node => node.dataset.groupId));
+      const previousGroups = Array.from(document.querySelectorAll('.ticket-pool-group'));
+      const openJourneyId = previousGroups.find(node => node.open)?.dataset.groupId;
+      lists.forEach(list => {
+        list.replaceChildren();
+        if (!data.tickets.length) { list.textContent = 'No saved tickets yet.'; return; }
+        const groups = new Map();
+        data.tickets.forEach(item => {
+          const key = item.journey_id || '__unlinked__';
+          if (!groups.has(key)) groups.set(key, {label: item.journey_id ? item.journey_label : 'No journey assigned', tickets: []});
+          groups.get(key).tickets.push(item);
+        });
+        let groupIndex = 0;
+        const orderedGroups = Array.from(groups.entries()).sort(([a], [b]) => (a === '__unlinked__') - (b === '__unlinked__'));
+        orderedGroups.forEach(([groupId, group]) => {
+          const section = document.createElement('details'); section.className = 'ticket-pool-group'; section.dataset.sortIndex = String(groupIndex++); section.dataset.groupId = groupId;
+          section.open = previousGroups.length ? groupId === openJourneyId : groupIndex === 1;
+          const heading = document.createElement('summary'); heading.className = 'ticket-pool-group-heading';
+          heading.textContent = `${group.label} · ${group.tickets.length} ticket${group.tickets.length === 1 ? '' : 's'}`;
+          section.appendChild(heading);
+          const complete = document.createElement('details'); complete.className = 'ticket-pool-complete'; complete.dataset.groupId = groupId;
+          complete.open = expandedGroups.has(groupId) || group.tickets.some(item => item.journey_id && !item.unmatched_names.length && tickets.some(current => current.pool_entry_id === item.id));
+          const completeSummary = document.createElement('summary');
+          const completeItems = document.createElement('div'); completeItems.className = 'ticket-pool-complete-items';
+          let completeCount = 0;
+          group.tickets.forEach((item, itemIndex) => {
+          const box = document.createElement('div'); box.className = 'ticket-pool-item'; box.dataset.ticketId = item.id; box.dataset.sortIndex = String(itemIndex);
+          box.dataset.travelOrder = item.start_datetime || item.journey_date || '';
+          const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.value = item.id; checkbox.className = 'ticket-pool-select';
+          checkbox.checked = selectedIds.has(item.id);
+          checkbox.id = `pool-${list === lists[0] ? 'upload' : 'matching'}-${item.id}`;
+          checkbox.setAttribute('aria-label', `Select PNR ${item.pnr}`);
+          const label = document.createElement('label'); label.htmlFor = checkbox.id;
+          const title = document.createElement('strong'); title.textContent = `PNR ${item.pnr} · ${item.from_location} → ${item.to_location}`;
+          const journey = document.createElement('span'); journey.className = 'ticket-pool-journey';
+          journey.textContent = [item.train_number ? `Train ${item.train_number}` : '', item.train_name, item.journey_date, item.class_code].filter(Boolean).join(' · ') || 'Train details unavailable';
+          const passengers = document.createElement('span'); passengers.className = 'ticket-pool-unassigned'; passengers.textContent = item.unmatched_names.length ? `Unassigned (${item.unmatched_names.length}): ${item.unmatched_names.join(', ')}` : 'All passengers assigned';
+          if (!item.unmatched_names.length) passengers.classList.add('is-complete');
+          const link = document.createElement('a'); link.className = 'ticket-pool-download';
+          link.href = '{% url "admin:yatra_ticket_document" yatra.id "00000000-0000-0000-0000-000000000000" %}'.replace('00000000-0000-0000-0000-000000000000', item.document_id);
+          link.textContent = '⤓'; link.title = `Download ${item.filename}`; link.setAttribute('aria-label', `Download ${item.filename}`);
+          const header = document.createElement('div'); header.className = 'ticket-pool-item-header';
+          label.appendChild(title); header.append(checkbox, label, link); box.append(header, journey, passengers);
+          if (item.journey_id && !item.unmatched_names.length) { completeItems.appendChild(box); completeCount++; }
+          else section.appendChild(box);
+          });
+          completeSummary.textContent = `Fully assigned (${completeCount})`;
+          complete.hidden = !completeCount;
+          complete.append(completeSummary, completeItems); section.appendChild(complete);
+          list.appendChild(section);
+        });
+      });
+      updatePoolMatchPreview();
+    } catch (error) {
+      lists.forEach(list => { list.textContent = error.message || 'Could not load saved tickets.'; });
+    }
+  }
+  document.querySelector('[data-pool-list]').addEventListener('toggle', event => {
+    const group = event.target;
+    if (!group.classList.contains('ticket-pool-group') || !group.open || !group.parentElement) return;
+    group.parentElement.querySelectorAll(':scope > .ticket-pool-group[open]').forEach(other => {
+      if (other !== group) other.open = false;
+    });
+  }, true);
+  document.querySelectorAll('.ticket-pool-open').forEach(button => button.addEventListener('click', async () => {
+    const pool = button.closest('.ticket-pool');
+    const ids = Array.from(pool.querySelectorAll('.ticket-pool-select:checked')).map(input => input.value);
+    const feedback = pool.querySelector('.ticket-pool-message');
+    if (!ids.length) { feedback.textContent = 'Select at least one ticket.'; return; }
+    if (!canReplaceTicketReview()) { feedback.textContent = 'Save current bulk-edit changes before opening other tickets.'; return; }
+    button.disabled = true; feedback.textContent = 'Loading tickets…';
+    try {
+      const parsed = await post('{% url "admin:yatra_ticket_pool_open" yatra.id %}', {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ticket_ids: ids})});
+      resetTicketReview();
+      showTicketReview(parsed);
+      feedback.textContent = '';
+    } catch (error) { feedback.textContent = error.message || 'Could not open saved tickets.'; }
+    finally { button.disabled = false; }
+  }));
+  document.querySelector('[data-pool-list]').addEventListener('change', event => {
+    const checkbox = event.target;
+    if (!checkbox.classList.contains('ticket-pool-select') || checkbox.checked) return;
+    const index = tickets.findIndex(item => item.pool_entry_id === checkbox.value);
+    if (index < 0) return;
+    const removed = tickets[index];
+    if (!confirm(`Remove PNR ${removed.pnr} from this review? Its unsaved matches and applied row changes will be discarded. Saved assignments and its journey link will remain unchanged.`)) {
+      checkbox.checked = true;
+      return;
+    }
+    const payload = JSON.parse(byId('ticket-payload').value || '[]');
+    const remainingPayload = payload.filter(item => item.pool_entry_id !== removed.pool_entry_id);
+    for (const [key, change] of pendingTicketLines) {
+      if (change.pnr !== removed.pnr) continue;
+      if (change.line.isConnected) {
+        if (change.original) change.line.replaceWith(change.original);
+        else change.line.remove();
+      }
+      const segmentList = change.box.querySelector('.ticket-segment-assignments');
+      if (segmentList) sortJourneyTicketSegments(segmentList);
+      if (change.vehicle && change.vehicle.value === removed.pnr) {
+        const registrationId = change.box.closest('.data-row')?.dataset.regId;
+        const other = remainingPayload.flatMap(item => (item.passengers || []).filter(passenger => passenger.registration === registrationId).map(passenger => ({pnr: item.pnr, seat: passenger.seat})))[0];
+        change.vehicle.value = change.previousVehicle || other?.pnr || '';
+        if (change.seat && change.seat.value === change.appliedSeat && change.previousVehicle === '') change.seat.value = other?.seat || change.previousSeat;
+      }
+      if (change.box.dataset.ticketCreated === 'true' && !change.box.querySelector('.ticket-assignment')) change.box.remove();
+      else updateJourneyLegacyFields(change.box);
+      pendingTicketLines.delete(key);
+    }
+    byId('ticket-payload').value = JSON.stringify(remainingPayload);
+    const stillAffected = new Set(remainingPayload.flatMap(item => (item.passengers || []).flatMap(passenger => [
+      passenger.registration || '', passenger.explicit_unassign ? passenger.assigned_registration : '',
+    ]).filter(Boolean)));
+    ticketRowSnapshots.forEach((snapshot, row) => {
+      if (stillAffected.has(row.dataset.regId)) return;
+      if (!snapshot.editedAfterApply && row.isConnected) {
+        row.querySelector('.row-select').checked = snapshot.checked;
+        row.classList.toggle('changed', snapshot.changed);
+        row.style.backgroundColor = snapshot.background;
+        syncRowUndoButton(row);
+      }
+      ticketRowSnapshots.delete(row);
+    });
+    updateSelection();
+    if (document.querySelector('.data-row.changed')) enableSaveButton(); else disableSaveButton();
+    document.querySelectorAll(`#ticket-passengers tr[data-ticket-index="${index}"], #ticket-segments [data-ticket-index="${index}"]`).forEach(node => node.remove());
+    tickets.splice(index, 1);
+    if (!tickets.length) {
+      resetTicketReview();
+      message(`PNR ${removed.pnr} removed from review. Saved assignments were not changed.`);
+      return;
+    }
+    document.querySelectorAll('#ticket-passengers [data-ticket-index], #ticket-segments [data-ticket-index]').forEach(node => {
+      const oldIndex = Number(node.dataset.ticketIndex);
+      if (oldIndex > index) node.dataset.ticketIndex = String(oldIndex - 1);
+    });
+    document.querySelectorAll('#ticket-passengers .ticket-group-row').forEach(heading => {
+      const item = tickets[Number(heading.dataset.ticketIndex)];
+      heading.querySelector('th').textContent = `Ticket ${Number(heading.dataset.ticketIndex) + 1}: ${item.from_location} → ${item.to_location} · PNR ${item.pnr}`;
+    });
+    document.querySelectorAll('#ticket-segments .ticket-segment').forEach(card => {
+      const item = tickets[Number(card.dataset.ticketIndex)];
+      card.querySelector('strong').textContent = `Ticket ${Number(card.dataset.ticketIndex) + 1} · PNR ${item.pnr}`;
+    });
+    ticket = tickets[0];
+    byId('ticket-summary').textContent = `${tickets.length} ticket${tickets.length === 1 ? '' : 's'} remaining in review.`;
+    updateMatchCount();
+    message(`PNR ${removed.pnr} removed from review. Saved assignments were not changed.`);
+  });
+  refreshTicketPool();
+  byId('ticket-read').addEventListener('click', async () => {
+    const files = Array.from(byId('ticket-file').files);
+    if (!files.length) { message('Choose at least one PDF first.'); return; }
+    if (!canReplaceTicketReview()) return;
+    byId('ticket-read').disabled = true;
+    resetTicketReview();
+    message(`Reading ${files.length} PDF${files.length === 1 ? '' : 's'}…`);
+    try {
+      const body = new FormData(); files.forEach(file => body.append('ticket', file));
+      const parsed = await post('{% url "admin:yatra_ticket_preview" yatra.id %}', {body});
+      showTicketReview(parsed);
+      refreshTicketPool();
     } catch (e) { message(e.message || 'Could not read the ticket.'); }
     finally { byId('ticket-read').disabled = false; }
   });
@@ -491,68 +1768,150 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
     const feedback = byId('ticket-journey-message');
     const type = byId('ticket-type').value;
     if (!type || !byId('ticket-from').value.trim() || !byId('ticket-to').value.trim() || !byId('ticket-start').value || !byId('ticket-end').value) { message('Choose a journey type and complete all journey fields.', feedback); return; }
-    if (!confirm('Create this new Yatra journey using the reviewed details?')) return;
+    const fromIndex = routeIndex(byId('ticket-from').value);
+    const toIndex = routeIndex(byId('ticket-to').value);
+    if (journeyEditorMode === 'add' && ((fromIndex >= 0 && !stationAllowed(fromIndex)) || (toIndex >= 0 && !stationAllowed(toIndex)))) { message('Choose stations within the suggested journey.', feedback); return; }
+    if (fromIndex >= 0 && toIndex >= 0 && fromIndex >= toIndex) { message('The arrival station must come after the departure station on the train route.', feedback); return; }
+    if (!confirm(journeyEditorMode === 'edit' ? 'Save changes to this shared journey for all assigned devotees?' : 'Create this new Yatra journey using the reviewed details?')) return;
     const button = byId('ticket-create-journey'); button.disabled = true;
     message('Saving journey…', feedback);
     try {
-      const data = await post('{% url "admin:yatra_ticket_journey" yatra.id %}', {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({type, from_location: byId('ticket-from').value, to_location: byId('ticket-to').value, start_datetime: byId('ticket-start').value, end_datetime: byId('ticket-end').value, train_number: byId('ticket-train-number').value, train_name: byId('ticket-train-name').value})});
+      const url = journeyEditorMode === 'edit' ? journeyDetailUrl(byId('ticket-journey').value) : '{% url "admin:yatra_ticket_journey" yatra.id %}';
+      const data = await post(url, {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({type, from_location: byId('ticket-from').value, to_location: byId('ticket-to').value, start_datetime: byId('ticket-start').value, end_datetime: byId('ticket-end').value, train_number: byId('ticket-train-number').value, train_name: byId('ticket-train-name').value})});
       if (!data.id || !data.label) throw new Error('Journey response was incomplete. Refresh before trying again.');
-      document.querySelectorAll('.journey-select, #bulkJourney, #ticket-journey').forEach(select => select.add(new Option(data.label, data.id)));
+      document.querySelectorAll('.journey-select, #bulkJourney, #ticket-journey').forEach(select => {
+        const existing = Array.from(select.options).find(option => option.value === data.id);
+        if (existing) existing.textContent = data.label; else select.add(new Option(data.label, data.id));
+      });
       byId('ticket-journey').value = data.id;
-      message('New journey saved and selected above. Review the passengers, then apply them to the rows.', feedback);
+      byId('ticket-journey-editor').hidden = true;
+      confirmedJourneyId = '';
+      updateJourneyControls();
+      message(journeyEditorMode === 'edit' ? 'Journey updated. Continue to passenger matches.' : 'Journey created and selected. Continue to passenger matches.', byId('ticket-journey-result'));
     } catch (e) { message(e.message || 'Could not create the journey.', feedback); }
     finally { button.disabled = false; }
   });
-  byId('ticket-apply').addEventListener('click', () => {
-    if (!ticket) return;
+  function applyTicketMatches() {
+    if (!tickets.length || byId('ticket-apply').disabled) return false;
     const feedback = byId('ticket-apply-message');
     const journeyId = byId('ticket-journey').value;
-    if (!journeyId) { message('Choose a journey above or save a new one first.', feedback); return; }
-    const pnr = byId('ticket-pnr').value.trim();
-    if (!/^\d{10}$/.test(pnr)) { message('Enter a valid 10-digit PNR above.', feedback); return; }
-    const matches = Array.from(document.querySelectorAll('#ticket-passengers .ticket-match'));
-    const assignments = [];
-    for (let i = 0; i < matches.length; i++) {
-      if (!matches[i].value || !ticket.passengers[i].seat) continue;
-      const seat = matches[i].closest('tr').querySelector('.ticket-seat').value.trim();
-      if (!seat) { message('Enter the seat for every selected passenger.', feedback); return; }
-      if (assignments.some(item => item.registration === matches[i].value)) { message('The same devotee cannot be assigned to multiple passengers on this ticket.', feedback); return; }
-      assignments.push({registration: matches[i].value, seat});
-    }
-    if (!assignments.length) { message('Choose at least one devotee with a confirmed seat in the table above.', feedback); return; }
-    if (assignments.some(item => !document.getElementById(`journey_container_${item.registration}`))) {
-      message('A selected devotee is no longer on this page. Refresh and review the matches again.', feedback); return;
-    }
-    const hasExisting = assignments.some(item => {
-      const container = document.getElementById(`journey_container_${item.registration}`);
-      return container && Array.from(container.children).some(child => child.dataset.journeyId === journeyId);
+    if (!journeyId || confirmedJourneyId !== journeyId) { message('Confirm the journey in step 2 first.', feedback); return false; }
+    let payloadTickets;
+    try {
+    payloadTickets = tickets.map((currentTicket, ticketIndex) => {
+      if (!/^\d{10}$/.test(currentTicket.pnr)) throw new Error('One ticket has an invalid PNR.');
+      const rows = Array.from(document.querySelectorAll(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index]`));
+      const seen = new Set();
+      rows.forEach((row, passengerIndex) => {
+        const select = row.querySelector('.ticket-match');
+        currentTicket.passengers[passengerIndex].registration = '';
+        currentTicket.passengers[passengerIndex].explicit_unassign = Boolean(currentTicket.passengers[passengerIndex].already_assigned && select.dataset.userChanged === 'true' && !select.value);
+        if (!select.value) return;
+        const seatInput = row.querySelector('.ticket-seat');
+        const seat = seatInput?.value.trim() || '';
+        if (currentTicket.passengers[passengerIndex].seat && !seat) throw new Error('Enter the seat for every selected passenger with a confirmed seat.');
+        if (seen.has(select.value)) throw new Error('The same devotee cannot be assigned twice within one ticket.');
+        seen.add(select.value);
+        if (currentTicket.passengers[passengerIndex].already_assigned &&
+            select.value === currentTicket.passengers[passengerIndex].assigned_registration &&
+            seat === (seatInput?.dataset.initialValue || '')) return;
+        currentTicket.passengers[passengerIndex].registration = select.value;
+        currentTicket.passengers[passengerIndex].seat = seat;
+      });
+      return {...currentTicket, journey_id: journeyId};
     });
-    if (hasExisting && !confirm('Some selected devotees already have this journey. Replace their vehicle/PNR and seat fields?')) return;
+    } catch (error) {
+      message(error.message || 'Review the passenger matches and try again.', feedback);
+      return false;
+    }
+    const assignments = payloadTickets.flatMap(currentTicket => currentTicket.passengers
+      .filter(passenger => passenger.registration)
+      .map(passenger => ({registration: passenger.registration, seat: passenger.seat, pnr: currentTicket.pnr, from: currentTicket.from_location, to: currentTicket.to_location, serial: passenger.serial_number, name: passenger.name, start: currentTicket.start_datetime || '', date: currentTicket.journey_date || ''})));
+    const removals = payloadTickets.flatMap(currentTicket => currentTicket.passengers.filter(passenger => passenger.explicit_unassign));
+    if (!assignments.length && !removals.length) { message('There are no changed ticket matches to apply.', feedback); return false; }
+    for (const passenger of removals) {
+      const container = document.getElementById(`journey_container_${passenger.assigned_registration}`);
+      if (!container) { message('An assigned devotee is no longer on this page. Refresh and review the matches again.', feedback); return false; }
+      const row = container.closest('.data-row'); rememberTicketRow(row); row.querySelector('.row-select').checked = true; markChanged(row);
+    }
+    if (assignments.some(item => !document.getElementById(`journey_container_${item.registration}`))) {
+      message('A selected devotee is no longer on this page. Refresh and review the matches again.', feedback); return false;
+    }
     const label = byId('ticket-journey').selectedOptions[0].textContent;
-    assignments.forEach((item, index) => {
+    [...new Set(assignments.map(item => item.registration))].forEach((registration, index) => {
+      const item = assignments.find(value => value.registration === registration);
       const container = document.getElementById(`journey_container_${item.registration}`);
       if (!container) return;
+      rememberTicketRow(container.closest('.data-row'));
       let box = Array.from(container.children).find(child => child.dataset.journeyId === journeyId);
       if (!box) {
         const uid = `${journeyId}_${Date.now()}_${index}`;
-        box = document.createElement('div'); box.className = 'entry-box'; box.dataset.journeyId = journeyId;
-        box.style.cssText = 'margin:5px 0; padding:8px; background:#e8f5e8; border-left:4px solid #28a745; border-radius:4px;';
+        box = document.createElement('div'); box.className = 'entry-box journey-ticket-card'; box.dataset.journeyId = journeyId;
+        box.dataset.ticketCreated = 'true';
+        const heading = document.createElement('div'); heading.className = 'journey-ticket-heading';
         const title = document.createElement('strong'); title.textContent = label;
-        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-btn'; remove.textContent = '×'; remove.style.cssText = 'float:right;background:#d63638;color:white;border:0;border-radius:50%;width:20px;height:20px;';
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-btn'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Remove journey');
         const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = `new_journey_id_${item.registration}_${uid}`; hidden.value = journeyId;
         const vehicle = document.createElement('input'); vehicle.name = `new_veh_${item.registration}_${uid}`; vehicle.size = 14;
         const seat = document.createElement('input'); seat.name = `new_seat_${item.registration}_${uid}`; seat.size = 12;
-        box.append(title, remove, document.createElement('br'), document.createTextNode('Vehicle/PNR: '), vehicle, document.createTextNode(' Seat: '), seat, hidden);
+        heading.append(title, remove);
+        const legacy = document.createElement('details'); legacy.className = 'journey-legacy-fields';
+        const summary = document.createElement('summary'); summary.textContent = 'Vehicle and seat fields';
+        const inputs = document.createElement('div'); inputs.className = 'journey-legacy-inputs';
+        const vehicleLabel = document.createElement('label'); vehicleLabel.append('Vehicle/PNR', vehicle);
+        const seatLabel = document.createElement('label'); seatLabel.append('Seat', seat);
+        inputs.append(vehicleLabel, seatLabel); legacy.append(summary, inputs);
+        box.append(heading, hidden, legacy);
         container.appendChild(box);
       }
       const vehicle = box.querySelector('input[name^="veh_"], input[name^="new_veh_"]');
       const seat = box.querySelector('input[name^="seat_"], input[name^="new_seat_"]');
-      vehicle.value = pnr; seat.value = item.seat;
+      const previousVehicle = vehicle.value, previousSeat = seat.value;
+      if (!vehicle.value) vehicle.value = item.pnr;
+      if (!seat.value) seat.value = item.seat;
+      let segmentList = box.querySelector('.ticket-segment-assignments');
+      if (!segmentList) {
+        segmentList = document.createElement('div');
+        segmentList.className = 'ticket-segment-assignments';
+        const legacy = box.querySelector('.journey-legacy-fields');
+        if (legacy) box.insertBefore(segmentList, legacy); else box.appendChild(segmentList);
+      }
+      assignments.filter(value => value.registration === registration).forEach(segment => {
+        const existing = Array.from(segmentList.querySelectorAll('[data-pnr]')).find(node => node.dataset.pnr === segment.pnr && node.dataset.serial === String(segment.serial));
+        const line = existing || document.createElement('div');
+        const changeKey = `${registration}|${journeyId}|${segment.pnr}|${segment.serial}`;
+        if (!pendingTicketLines.has(changeKey)) pendingTicketLines.set(changeKey, {
+          pnr: segment.pnr, box, line, original: existing ? existing.cloneNode(true) : null,
+          vehicle, seat, previousVehicle, previousSeat, appliedSeat: seat.value,
+        });
+        line.className = 'ticket-assignment';
+        line.dataset.pnr = segment.pnr;
+        line.dataset.serial = segment.serial;
+        line.dataset.start = segment.start;
+        line.dataset.date = segment.date;
+        const route = document.createElement('span'); route.className = 'ticket-assignment-route'; route.textContent = `${segment.from} → ${segment.to}`;
+        const meta = document.createElement('div'); meta.className = 'ticket-assignment-meta';
+        const compactSeat = (segment.seat || '').replace(/^\s*((?:CNF\s*\/\s*)?[^/]+\s*\/\s*\d+)\s*\/.*$/i, '$1');
+        [`PNR ${segment.pnr}`, `P${segment.serial}${segment.name ? `: ${segment.name}` : ''}`, compactSeat ? `Seat ${compactSeat}` : 'Seat unavailable'].forEach(value => {
+          const part = document.createElement('span'); part.textContent = value; meta.appendChild(part);
+        });
+        const pending = document.createElement('span'); pending.className = 'ticket-assignment-pending'; pending.textContent = 'Pending save'; meta.appendChild(pending);
+        const header = document.createElement('div'); header.className = 'ticket-assignment-header';
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'ticket-segment-remove'; remove.textContent = '×'; remove.setAttribute('aria-label', `Remove PNR ${segment.pnr} assignment`);
+        header.append(route, remove);
+        line.replaceChildren(header, meta);
+        if (!existing) segmentList.appendChild(line);
+      });
+      sortJourneyTicketSegments(segmentList);
+      updateJourneyLegacyFields(box);
       const row = container.closest('.data-row'); row.querySelector('.row-select').checked = true; markChanged(row);
     });
+    byId('ticket-payload').value = JSON.stringify(payloadTickets);
     updateSelection();
-    message(`Applied ${assignments.length} passenger(s) to the rows below. Review them and click Save All Changes at the bottom.`, feedback);
-  });
+    message(`Ready to save: ${new Set(assignments.map(item => item.registration)).size} devotee(s) across ${tickets.length} ticket(s). Click Save All Changes at the bottom-right.`, feedback);
+    return true;
+  }
+  byId('ticket-apply').addEventListener('click', applyTicketMatches);
 })();
 </script>
 {% endblock %}

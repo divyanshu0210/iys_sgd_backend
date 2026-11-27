@@ -230,6 +230,17 @@ ACCOUNT_CONFIRM_EMAIL_ON_GET = True
 
 FRONTEND_BASE_URL = config("FRONTEND_BASE_URL")
 
+# RailKit PNR status integration. Keep the API key server-side only.
+RAILKIT_API_KEY = config("RAILKIT_API_KEY", default="").strip()
+RAILKIT_API_BASE_URL = config(
+    "RAILKIT_API_BASE_URL",
+    default="https://api.railkit.in",
+).rstrip("/")
+RAILKIT_API_TIMEOUT = config("RAILKIT_API_TIMEOUT", default=10, cast=int)
+RAILKIT_USE_STATIC_TRAIN_INFO = config(
+    "RAILKIT_USE_STATIC_TRAIN_INFO", default=False, cast=bool
+)
+
 
 ACCOUNT_EMAIL_CONFIRMATION_AUTHENTICATED_REDIRECT_URL = None
 
