@@ -56,9 +56,10 @@
   .ticket-passenger-name { display:flex; align-items:center; gap:9px; font-weight:600; }
   .ticket-passenger-number { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:26px; padding:0 4px; border-radius:5px; background:var(--darkened-bg, #eee); color:var(--body-quiet-color, #666); font-size:11px; font-weight:700; }
   .ticket-seat-controls { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
-  .ticket-seat-status, .ticket-match-status { display:inline-block; padding:3px 7px; border-radius:4px; background:var(--darkened-bg, #eee); color:var(--body-fg, #333); font-size:11px; font-weight:600; }
-  .ticket-match-status.is-assigned { border-left:3px solid #399a61; }
-  .ticket-match-status.is-pending { border-left:3px solid #c47b17; }
+  .ticket-seat-status, .ticket-match-status { display:inline-block; padding:3px 7px; border-radius:999px; background:var(--darkened-bg, #eee); color:var(--body-fg, #333); font-size:11px; font-weight:600; }
+  .ticket-match-status.is-assigned { background:#e5f6e9; border:1px solid #399a61; color:#176b2c; }
+  .ticket-match-status.is-pending { background:#fff4cf; border:1px solid #c47b17; color:#7a4a00; }
+  .ticket-match-status.is-unassigned { background:#fde7e7; border:1px solid #c43d3d; color:#9b1c1c; }
   .ticket-seat { max-width:150px; min-height:34px; box-sizing:border-box; }
   .ticket-match-controls { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .ticket-match-controls .ticket-match { min-width:150px; }
@@ -143,7 +144,8 @@
   .ticket-pool-complete summary { cursor:pointer; padding:7px 10px; color:var(--body-quiet-color, #666); font-weight:600; }
   .ticket-pool-complete[hidden] { display:none; }
   .ticket-pool-complete-items { display:grid; gap:7px; margin-left:14px; padding-left:10px; border-left:2px solid var(--border-color, #ddd); }
-  .ticket-pool-item { display:flex; flex-wrap:wrap; align-items:center; gap:0 10px; padding:10px 12px; border:1px solid var(--border-color, #ddd); border-radius:5px; font-size:13px; }
+  .ticket-pool-item { display:flex; flex-wrap:wrap; align-items:center; gap:0 10px; padding:10px 12px; border:1px solid var(--border-color, #ddd); border-radius:5px; font-size:13px; cursor:pointer; }
+  .ticket-pool-item:hover { border-color:var(--link-fg, #447e9b); background:var(--darkened-bg, #f5f5f5); }
   .ticket-pool-item-header { display:flex; align-items:center; gap:8px; flex:1 0 100%; min-width:0; }
   .ticket-pool-item-header label { flex:1; min-width:0; overflow-wrap:anywhere; }
   .ticket-pool-item label { cursor:pointer; line-height:1.4; }
@@ -195,6 +197,8 @@
   .bulk-table .bulk-name-column { width:180px; }
   .bulk-table .bulk-accommodation-column { width:240px; }
   .bulk-table .bulk-journey-column { width:320px; }
+  .bulk-table .bulk-custom-column { width:180px; }
+  .bulk-table .bulk-custom-column select { width:100%; max-width:180px; }
   .bulk-table-scrollbar { position:fixed; bottom:64px; z-index:98; height:18px; overflow-x:auto; overflow-y:hidden; background:var(--body-bg, #fff); }
   .bulk-table-scrollbar[hidden] { display:none; }
   .bulk-table-scrollbar-track { height:1px; }
@@ -267,7 +271,7 @@
     </div>
     </div><aside id="ticket-sidebar" class="ticket-sidebar"><details id="saved-ticket-pool" class="ticket-pool" open><summary>Saved tickets and unassigned pool <span class="ticket-pool-count"></span></summary>
       <p class="ticket-hint">Select tickets to review. Passenger selections are previews until saved.</p>
-      <div class="ticket-pool-list" data-pool-list></div><button type="button" class="ticket-pool-open">Review selected tickets</button><span class="ticket-pool-message" role="status"></span>
+      <div class="ticket-pool-list" data-pool-list></div><span class="ticket-pool-message" role="status"></span>
     </details>
   <div id="bulk-actions-divider" class="ticket-stats-divider" role="separator" aria-label="Resize bulk actions" aria-controls="bulkActionBar" aria-orientation="horizontal" tabindex="0" title="Drag to resize bulk actions" hidden></div>
   <!-- BULK ACTION BAR -->
@@ -388,7 +392,7 @@
     <input type="hidden" name="removed_ticket_passengers" id="removed-ticket-passengers" value="[]">
     <div id="bulk-table-viewport" style="overflow-x:auto;">
       <table id="bulk-table" class="bulk-table">
-        <colgroup><col class="bulk-select-column"><col class="bulk-number-column"><col class="bulk-name-column"><col class="bulk-accommodation-column"><col class="bulk-journey-column">{% for cf in custom_fields %}<col>{% endfor %}</colgroup>
+        <colgroup><col class="bulk-select-column"><col class="bulk-number-column"><col class="bulk-name-column"><col class="bulk-accommodation-column"><col class="bulk-journey-column">{% for cf in custom_fields %}<col class="bulk-custom-column">{% endfor %}</colgroup>
         <thead style="background:#1e3a5f; color:white; position:sticky; top:0; z-index:10;">
           <tr>
             <th><input type="checkbox" id="selectAll"></th>
@@ -1176,7 +1180,15 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
     }
     select.addEventListener('change', () => { editor.hidden = true; updateButtons(); loadNestedValues(); });
     byId('sidebar-custom-value-add').addEventListener('click', () => openEditor(null, 'customvalue'));
-    byId('sidebar-management-add').addEventListener('click', () => openEditor(null));
+    byId('sidebar-management-add').addEventListener('click', () => {
+      // Clear the current item so the form is clearly an "Add" form,
+      // rather than looking like an edit of the selected item.
+      select.value = '';
+      editor.hidden = true;
+      updateButtons();
+      loadNestedValues();
+      openEditor(null);
+    });
     byId('sidebar-management-edit').addEventListener('click', () => { if (selected()) openEditor(selected()); });
     byId('sidebar-management-cancel').addEventListener('click', () => { editor.hidden = true; messageNode.textContent = ''; });
     byId('sidebar-management-save').addEventListener('click', async () => {
@@ -1502,6 +1514,7 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
         matchStatus.textContent = saved ? (select.value ? 'Saved' : 'Saved · devotee not in list') : (select.value ? 'Pending save' : (pendingRemoval ? 'Removal pending' : 'Unassigned'));
         matchStatus.classList.toggle('is-assigned', Boolean(saved));
         matchStatus.classList.toggle('is-pending', Boolean(!saved && (select.value || pendingRemoval)));
+        matchStatus.classList.toggle('is-unassigned', Boolean(!saved && !select.value && !pendingRemoval));
       };
       select.dataset.noSeat = passenger.seat ? 'false' : 'true';
       select.dataset.changeVersion = '0';
@@ -2108,6 +2121,11 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
           });
           const header = document.createElement('div'); header.className = 'ticket-pool-item-header';
           label.appendChild(title); header.append(checkbox, label, link, remove); box.append(header, journey, passengers);
+          box.addEventListener('click', event => {
+            if (event.target.closest('a, button, input, select, label, summary')) return;
+            checkbox.checked = !checkbox.checked;
+            checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+          });
           if (item.journey_id && !item.unmatched_names.length) { completeItems.appendChild(box); completeCount++; }
           else section.appendChild(box);
           });
@@ -2136,10 +2154,11 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       if (other !== group) other.open = false;
     });
   }, true);
-  document.querySelectorAll('.ticket-pool-open').forEach(button => button.addEventListener('click', async () => {
-    const pool = button.closest('.ticket-pool');
+  async function openSelectedTickets(pool) {
     const ids = Array.from(pool.querySelectorAll('.ticket-pool-select:checked')).map(input => input.value);
     const feedback = pool.querySelector('.ticket-pool-message');
+    const checkboxes = pool.querySelectorAll('.ticket-pool-select');
+    const button = {set disabled(value) { checkboxes.forEach(input => { input.disabled = value; }); }};
     if (!ids.length) { feedback.textContent = 'Select at least one ticket.'; return; }
     if (!canReplaceTicketReview()) { feedback.textContent = 'Save current bulk-edit changes before opening other tickets.'; return; }
     button.disabled = true; feedback.textContent = 'Loading tickets…';
@@ -2150,10 +2169,11 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       feedback.textContent = '';
     } catch (error) { feedback.textContent = error.message || 'Could not open saved tickets.'; }
     finally { button.disabled = false; }
-  }));
+  }
   document.querySelector('[data-pool-list]').addEventListener('change', event => {
     const checkbox = event.target;
-    if (!checkbox.classList.contains('ticket-pool-select') || checkbox.checked) return;
+    if (!checkbox.classList.contains('ticket-pool-select')) return;
+    if (checkbox.checked) { openSelectedTickets(checkbox.closest('.ticket-pool')); return; }
     const index = tickets.findIndex(item => item.pool_entry_id === checkbox.value);
     if (index < 0) return;
     const removed = tickets[index];

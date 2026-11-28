@@ -336,7 +336,7 @@ def _ticket_ids(payload):
 
 @require_http_methods(['GET', 'POST'])
 def delete_saved_ticket(request, yatra_id, ticket_id):
-    """Remove a pool ticket and unassign only passengers on that PNR."""
+    """Remove a pool ticket and permanently delete its PNR records."""
     _require_registration_change(request)
     with transaction.atomic():
         entry = get_object_or_404(TicketPoolEntry.objects.select_for_update(), pk=ticket_id, yatra_id=yatra_id)
@@ -345,6 +345,9 @@ def delete_saved_ticket(request, yatra_id, ticket_id):
             registration_journey__journey_id=entry.journey_id,
             registration_journey__registration__yatra_id=yatra_id,
         ) if entry.journey_id else RailwayPNRPassenger.objects.none()
+        pnr_records = RailwayPNR.objects.select_for_update().filter(
+            journey_id=entry.journey_id, pnr=entry.pnr,
+        ) if entry.journey_id else RailwayPNR.objects.none()
         assigned_rows = list(passengers.select_for_update().values_list('pk', 'registration_journey_id'))
         allocation_ids = {allocation_id for _, allocation_id in assigned_rows}
         allocations = RegistrationJourney.objects.select_for_update().filter(pk__in=allocation_ids)
@@ -362,6 +365,9 @@ def delete_saved_ticket(request, yatra_id, ticket_id):
             return JsonResponse({'error': 'Assignments changed. Review the ticket again before deleting.'}, status=409)
         passengers.update(registration_journey=None)
         allocations.filter(vehicle_number=entry.pnr).update(vehicle_number=None, seat_number=None)
+        # The ticket is being permanently removed, so its PNR and passenger
+        # rows should no longer appear under the shared YatraJourney.
+        pnr_records.delete()
         entry.delete()
     return JsonResponse({'deleted': True, 'passengers_unassigned': impact['passenger_assignments']})
 
@@ -641,6 +647,11 @@ def delete_ticket_journey(request, yatra_id, journey_id):
         journey = get_object_or_404(YatraJourney.objects.select_for_update(), pk=journey_id, yatra_id=yatra_id)
         if _journey_impact(journey) != expected:
             return JsonResponse({'error': 'Journey assignments changed. Review the updated counts and try again.'}, status=409)
+        # TicketPoolEntry uses SET_NULL for ordinary journey removal so a
+        # ticket can be moved to another journey. Here the journey itself is
+        # being deleted, so remove its saved ticket entries as well; otherwise
+        # they incorrectly remain in the pool as "No journey assigned".
+        TicketPoolEntry.objects.filter(yatra_id=yatra_id, journey=journey).delete()
         journey.delete()
     return JsonResponse({'deleted': True})
 
