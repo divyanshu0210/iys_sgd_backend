@@ -4,6 +4,7 @@ import re
 import hashlib
 import uuid
 import logging
+from datetime import date, timedelta
 
 from django import forms
 from django.core.exceptions import PermissionDenied
@@ -95,6 +96,13 @@ def _apply_saved_passenger_assignments(entry, ticket):
 def preview_train_ticket(request, yatra_id):
     _require_registration_change(request)
     yatra = get_object_or_404(Yatra, pk=yatra_id)
+    try:
+        journey_id = uuid.UUID(str(request.POST.get('journey_id', '')))
+    except (ValueError, TypeError):
+        return JsonResponse({'error': 'Select a train journey before uploading tickets.'}, status=400)
+    journey = get_object_or_404(YatraJourney, pk=journey_id, yatra=yatra)
+    if (journey.mode_of_travel or '').strip().casefold() != 'train':
+        return JsonResponse({'error': 'Train tickets can only be uploaded for train journeys.'}, status=400)
     uploads = request.FILES.getlist('ticket')
     if not uploads:
         return JsonResponse({'error': 'Select at least one ticket PDF.'}, status=400)
@@ -182,11 +190,12 @@ def preview_train_ticket(request, yatra_id):
             for ticket in tickets:
                 digest = ticket.pop('_document_sha')
                 stored_data = {key: value for key, value in ticket.items() if key != 'registrations'}
-                entry, _ = TicketPoolEntry.objects.get_or_create(
+                entry, entry_created = TicketPoolEntry.objects.get_or_create(
                     yatra=yatra, pnr=ticket['pnr'],
                     defaults={'document': saved_documents[digest], 'ticket_data': stored_data},
                 )
                 ticket['pool_entry_id'] = str(entry.pk)
+                ticket['new_pool_entry'] = entry_created
                 ticket['saved_journey_id'] = str(entry.journey_id) if entry.journey_id else None
                 _apply_saved_passenger_assignments(entry, ticket)
     except Exception:
@@ -218,10 +227,11 @@ def list_saved_tickets(request, yatra_id):
     assigned = {}
     current_statuses = {}
     registration_assignments = {}
+    name_mismatches = {}
     assigned_status_rows = []
     for row in RailwayPNRPassenger.objects.filter(
         pnr_record__journey__yatra=yatra,
-    ).select_related('pnr_record__journey__yatra', 'registration_journey__registration'):
+    ).select_related('pnr_record__journey__yatra', 'registration_journey__registration__registered_for'):
         pnr_record = row.pnr_record
         current_statuses.setdefault((pnr_record.pnr, pnr_record.journey_id), {})[str(row.serial_number)] = row.current_status or row.current_details
         if not row.registration_journey_id:
@@ -232,6 +242,10 @@ def list_saved_tickets(request, yatra_id):
         registration = row.registration_journey.registration
         if registration.yatra_id != yatra.id:
             continue
+        profile = registration.registered_for
+        registration_name = profile.full_name() or (profile.initiated_name or '').strip() or str(profile.pk)
+        if _normalize_name(row.ticket_name) != _normalize_name(registration_name):
+            name_mismatches.setdefault((pnr_record.pnr, pnr_record.journey_id), set()).add(str(row.serial_number))
         assigned_status_rows.append((str(pnr_record.journey_id), str(registration.id), pnr_record.pnr, str(row.serial_number), row.current_status or row.current_details))
         journeys = registration_assignments.setdefault(str(registration.id), {})
         journey = journeys.setdefault(str(pnr_record.journey_id), {
@@ -240,6 +254,12 @@ def list_saved_tickets(request, yatra_id):
         journey['pnrs'].add(pnr_record.pnr)
     result = []
     ticket_statuses = {}
+    journey_routes = {}
+    for journey in {entry.journey for entry in entries if entry.journey_id and entry.journey and entry.journey.train_number}:
+        try:
+            journey_routes[journey.pk] = get_train_info(journey.train_number).get('data', {}).get('route', [])
+        except RailKitError:
+            journey_routes[journey.pk] = None
     for entry in entries:
         passengers = entry.ticket_data.get('passengers', [])
         matched = assigned.get((entry.pnr, entry.journey_id), {})
@@ -268,8 +288,13 @@ def list_saved_tickets(request, yatra_id):
             ),
             'unmatched_names': unmatched,
             'assigned_passengers': list(matched.values()),
+            'name_mismatch_count': len(name_mismatches.get((entry.pnr, entry.journey_id), set())),
             'passenger_count': len(passengers),
             'status_counts': status_counts,
+            'journey_warnings': (
+                _ticket_journey_warnings(entry.journey, entry.ticket_data, journey_routes.get(entry.journey_id))
+                if entry.journey_id else []
+            ),
         })
     registration_statuses = {}
     for journey_id, registration_id, pnr, serial, status in assigned_status_rows:
@@ -295,6 +320,28 @@ def list_saved_tickets(request, yatra_id):
         str(accommodation.id): {'id': str(accommodation.id), 'label': accommodation.place_name, 'registrations': []}
         for accommodation in YatraAccommodation.objects.filter(yatra=yatra)
     }
+    custom_field_groups, custom_value_counts = {}, {}
+    for field in YatraCustomField.objects.filter(yatra=yatra).order_by('order', 'field_name', 'id').prefetch_related('values'):
+        field_id = str(field.id)
+        group = {'id': field_id, 'label': field.field_name, 'assigned': 0, 'values': []}
+        custom_field_groups[field_id] = group
+        for value in field.values.all():
+            key = (field_id, str(value.id))
+            custom_value_counts[key] = {'id': str(value.id), 'label': value.value, 'count': 0}
+            group['values'].append(custom_value_counts[key])
+    custom_field_registrations, custom_value_registrations = {}, {}
+    for assignment in RegistrationCustomFieldValue.objects.filter(
+        registration_id__in=choices_by_id, custom_field_value__custom_field__yatra=yatra,
+    ).select_related('custom_field_value__custom_field'):
+        value = assignment.custom_field_value
+        field_id, registration_id = str(value.custom_field_id), str(assignment.registration_id)
+        custom_field_registrations.setdefault(field_id, set()).add(registration_id)
+        key = (str(value.custom_field_id), str(value.id))
+        custom_value_registrations.setdefault(key, set()).add(registration_id)
+    for field_id, registrations_for_field in custom_field_registrations.items():
+        custom_field_groups[field_id]['assigned'] = len(registrations_for_field)
+    for key, registrations_for_value in custom_value_registrations.items():
+        custom_value_counts[key]['count'] = len(registrations_for_value)
     allocated_journeys, allocated_accommodations = {}, {}
     for allocation in RegistrationJourney.objects.filter(registration_id__in=choices_by_id, journey__yatra=yatra):
         registration_id, journey_id = str(allocation.registration_id), str(allocation.journey_id)
@@ -319,6 +366,7 @@ def list_saved_tickets(request, yatra_id):
         'tickets': result, 'registrations': registrations,
         'journey_coverage': list(journey_groups.values()),
         'accommodation_coverage': list(accommodation_groups.values()),
+        'custom_field_coverage': list(custom_field_groups.values()),
         'partially_confirmed': partially_confirmed,
         'fully_confirmed': fully_confirmed,
     })
@@ -354,13 +402,15 @@ def delete_saved_ticket(request, yatra_id, ticket_id):
         list(allocations.values_list('pk', flat=True))
         impact = {'passenger_assignments': len(assigned_rows), 'passenger_ids': sorted(f'{pk}:{allocation_id}' for pk, allocation_id in assigned_rows)}
         if request.method == 'GET':
-            return JsonResponse({'impact': impact})
+            return JsonResponse({'impact': impact, 'journey_id': str(entry.journey_id) if entry.journey_id else None, 'pnr': entry.pnr})
         try:
             payload = json.loads(request.body or b'{}')
             if not isinstance(payload, dict):
                 raise ValueError
         except (ValueError, TypeError):
             return JsonResponse({'error': 'Invalid delete request.'}, status=400)
+        if payload.get('only_if_unlinked') is True and entry.journey_id:
+            return JsonResponse({'error': 'This ticket has since been linked to a journey.'}, status=409)
         if payload.get('impact') != impact:
             return JsonResponse({'error': 'Assignments changed. Review the ticket again before deleting.'}, status=409)
         passengers.update(registration_journey=None)
@@ -397,6 +447,16 @@ def open_saved_tickets(request, yatra_id):
     _suggest_registrations(tickets, choices, names)
     for entry, ticket in zip(entries, tickets):
         _apply_saved_passenger_assignments(entry, ticket)
+        route = None
+        if entry.journey_id and entry.journey and entry.journey.train_number:
+            try:
+                route = get_train_info(entry.journey.train_number).get('data', {}).get('route', [])
+            except RailKitError:
+                pass
+        ticket['journey_warnings'] = (
+            _ticket_journey_warnings(entry.journey, entry.ticket_data, route)
+            if entry.journey_id else []
+        )
     first = tickets[0]
     route = [{'stnCode': stop.get('code'), 'stnName': stop.get('name'), 'day': stop.get('day')} for stop in first.get('route_stations', [])]
     groups = group_ticket_segments(tickets, {'data': {'trainInfo': {'train_no': first.get('train_number')}, 'route': route}})
@@ -414,17 +474,111 @@ def assign_saved_tickets_journey(request, yatra_id):
         payload = json.loads(request.body)
         ids = _ticket_ids(payload)
         journey_id = uuid.UUID(str(payload.get('journey_id')))
+        allow_mismatches = payload.get('allow_mismatches') is True
     except (TypeError, ValueError, AttributeError):
         return JsonResponse({'error': 'Choose a journey and saved tickets.'}, status=400)
     with transaction.atomic():
         journey = get_object_or_404(YatraJourney.objects.select_for_update(), pk=journey_id, yatra=yatra)
+        if (journey.mode_of_travel or '').strip().casefold() != 'train':
+            return JsonResponse({'error': 'Train tickets can only be linked to train journeys.'}, status=400)
         entries = list(TicketPoolEntry.objects.select_for_update().filter(yatra=yatra, pk__in=ids))
         if len(entries) != len(ids):
             return JsonResponse({'error': 'Some tickets are unavailable in this Yatra.'}, status=404)
         if any(entry.journey_id and entry.journey_id != journey.pk for entry in entries):
             return JsonResponse({'error': 'A ticket is already linked to a different journey. Review its existing assignment first.'}, status=409)
+        warnings = []
+        route = None
+        if journey.train_number:
+            try:
+                route = get_train_info(journey.train_number).get('data', {}).get('route', [])
+            except RailKitError:
+                pass
+        for entry in entries:
+            if entry.journey_id:
+                continue
+            reasons = _ticket_journey_warnings(journey, entry.ticket_data, route)
+            if reasons:
+                warnings.append({'id': str(entry.pk), 'pnr': entry.pnr, 'reasons': reasons})
+        approved = payload.get('approved_mismatches', [])
+        if not isinstance(approved, list) or any(not isinstance(value, str) for value in approved):
+            return JsonResponse({'error': 'Invalid ticket confirmation.'}, status=400)
+        if warnings and not allow_mismatches and any(item['id'] not in approved for item in warnings):
+            return JsonResponse({'error': 'Some tickets need your confirmation.', 'warnings': warnings}, status=409)
         TicketPoolEntry.objects.filter(pk__in=ids, yatra=yatra, journey__isnull=True).update(journey=journey)
-    return JsonResponse({'linked': len(ids)})
+    return JsonResponse({'linked': len(ids), 'warnings': warnings})
+
+
+@require_POST
+def unlink_saved_ticket_journey(request, yatra_id, ticket_id):
+    """Move a saved ticket back to the unassigned pool without deleting its PDF."""
+    _require_registration_change(request)
+    with transaction.atomic():
+        entry = get_object_or_404(
+            TicketPoolEntry.objects.select_for_update(),
+            pk=ticket_id,
+            yatra_id=yatra_id,
+        )
+        if not entry.journey_id:
+            return JsonResponse({'unlinked': True, 'already_unlinked': True})
+        passengers = RailwayPNRPassenger.objects.filter(
+            pnr_record__journey_id=entry.journey_id,
+            pnr_record__pnr=entry.pnr,
+            registration_journey__journey_id=entry.journey_id,
+            registration_journey__registration__yatra_id=yatra_id,
+        )
+        assigned_rows = list(passengers.select_for_update().values_list('pk', 'registration_journey_id'))
+        allocation_ids = {allocation_id for _, allocation_id in assigned_rows}
+        RegistrationJourney.objects.select_for_update().filter(pk__in=allocation_ids).filter(
+            vehicle_number=entry.pnr,
+        ).update(vehicle_number=None, seat_number=None)
+        passengers.update(registration_journey=None)
+        RailwayPNR.objects.filter(journey_id=entry.journey_id, pnr=entry.pnr).delete()
+        entry.journey = None
+        entry.save(update_fields=['journey'])
+    return JsonResponse({'unlinked': True, 'passenger_assignments_removed': len(assigned_rows)})
+
+
+def _ticket_journey_warnings(journey, ticket, route):
+    """Explain any mismatch or uncertainty before a ticket is linked."""
+    reasons = []
+    train = str(ticket.get('train_number') or '').strip()
+    if journey.mode_of_travel and journey.mode_of_travel.casefold() != 'train':
+        reasons.append('This journey is not marked as a train journey.')
+    if not journey.train_number:
+        reasons.append('The journey has no train number to compare.')
+    elif train != journey.train_number:
+        reasons.append(f'Ticket train {train or "unknown"} differs from journey train {journey.train_number}.')
+    def code(value):
+        match = re.search(r'\(([A-Z0-9]{2,6})\)\s*$', str(value or ''), re.I)
+        return match.group(1).upper() if match else ''
+    route = route or [
+        {
+            'stnCode': stop.get('code'),
+            'day': stop.get('day'),
+        }
+        for stop in (ticket.get('route_stations') or [])
+        if stop.get('code')
+    ]
+    stops = {str(stop.get('stnCode', '')).upper(): (index, stop) for index, stop in enumerate(route) if stop.get('stnCode')}
+    codes = [code(journey.from_location), code(journey.to_location), code(ticket.get('from_location')), code(ticket.get('to_location'))]
+    if not all(value in stops for value in codes):
+        reasons.append('The ticket route could not be checked against the journey route.')
+    else:
+        start, end, ticket_start, ticket_end = (stops[value][0] for value in codes)
+        if not start < end or not ticket_start < ticket_end or not (ticket_start < end and ticket_end > start):
+            reasons.append('The ticket does not overlap the selected journey route or its stations are in the wrong order.')
+        try:
+            journey_day = int(stops[codes[0]][1]['day'])
+            ticket_day = int(stops[codes[2]][1]['day'])
+            journey_date = timezone.localtime(journey.start_datetime).date() if timezone.is_aware(journey.start_datetime) else journey.start_datetime.date()
+            ticket_date = date.fromisoformat(ticket.get('journey_date') or '')
+            if journey_day < 1 or ticket_day < 1:
+                raise ValueError
+            if ticket_date - timedelta(days=ticket_day - journey_day) != journey_date:
+                reasons.append('The ticket is for a different train run or travel date.')
+        except (KeyError, TypeError, ValueError):
+            reasons.append('The ticket travel date could not be checked against the train schedule.')
+    return reasons
 
 
 @require_http_methods(['GET'])
@@ -451,7 +605,40 @@ class TicketJourneyForm(forms.ModelForm):
 class ManagedJourneyForm(TicketJourneyForm):
     class Meta:
         model = YatraJourney
-        fields = ('type', 'from_location', 'to_location', 'start_datetime', 'end_datetime', 'mode_of_travel', 'remarks')
+        fields = ('type', 'from_location', 'to_location', 'start_datetime', 'end_datetime', 'mode_of_travel', 'train_number', 'remarks')
+
+    def clean_train_number(self):
+        number = self.cleaned_data.get('train_number', '').strip()
+        if number and not re.fullmatch(r'\d{5}', number):
+            raise forms.ValidationError('Train number must contain five digits.')
+        return number
+
+    def clean(self):
+        cleaned = super().clean()
+        mode = (cleaned.get('mode_of_travel') or '').strip()
+        if not mode:
+            self.add_error('mode_of_travel', 'Choose a mode of travel.')
+        elif mode.casefold() == 'train' and not cleaned.get('train_number'):
+            self.add_error('train_number', 'Enter the train number.')
+        elif mode.casefold() != 'train':
+            cleaned['train_number'] = ''
+        return cleaned
+
+
+@require_http_methods(['GET'])
+def journey_train_route(request, yatra_id):
+    _require_registration_change(request)
+    get_object_or_404(Yatra, pk=yatra_id)
+    if not any(request.user.has_perm(f'yatra.{action}_yatrajourney') for action in ('view', 'add', 'change')):
+        raise PermissionDenied
+    number = request.GET.get('train_number', '').strip()
+    if not re.fullmatch(r'\d{5}', number):
+        return JsonResponse({'error': 'Enter a five-digit train number.'}, status=400)
+    try:
+        data = get_train_info(number)['data']
+    except RailKitError as exc:
+        return JsonResponse({'error': str(exc)}, status=502)
+    return JsonResponse({'train_info': data.get('trainInfo', {}), 'route': data.get('route', [])})
 
 
 class ManagedAccommodationForm(forms.ModelForm):
@@ -492,6 +679,22 @@ def _managed_impact(kind, obj):
     return {'assignments': RegistrationCustomFieldValue.objects.filter(custom_field_value=obj).count()}
 
 
+def _managed_removal_state(kind, obj):
+    if kind == 'journey':
+        return {
+            'allocations': sorted(str(pk) for pk in RegistrationJourney.objects.filter(journey=obj).values_list('pk', flat=True)),
+            'tickets': sorted(str(pk) for pk in TicketPoolEntry.objects.filter(journey=obj).values_list('pk', flat=True)),
+            'pnrs': sorted(str(pk) for pk in RailwayPNR.objects.filter(journey=obj).values_list('pk', flat=True)),
+            'passengers': sorted(f'{pk}:{allocation_id or ""}' for pk, allocation_id in RailwayPNRPassenger.objects.filter(pnr_record__journey=obj).values_list('pk', 'registration_journey_id')),
+        }
+    if kind == 'accommodation':
+        return {'allocations': sorted(str(pk) for pk in RegistrationAccommodation.objects.filter(accommodation=obj).values_list('pk', flat=True))}
+    return {
+        'values': sorted(str(pk) for pk in obj.values.values_list('pk', flat=True)),
+        'assignments': sorted(f'{pk}:{value_id}' for pk, value_id in RegistrationCustomFieldValue.objects.filter(custom_field_value__custom_field=obj).values_list('pk', 'custom_field_value_id')),
+    }
+
+
 @require_http_methods(['GET', 'POST'])
 def manage_yatra_items(request, yatra_id, kind):
     _require_registration_change(request)
@@ -517,7 +720,16 @@ def manage_yatra_items(request, yatra_id, kind):
                     value = value.strftime('%Y-%m-%dT%H:%M')
                 fields[name] = value if value is not None else ''
             impact = _managed_impact(kind, obj)
-            items.append({'id': str(obj.pk), 'fields': fields, 'impact': impact})
+            item = {'id': str(obj.pk), 'fields': fields, 'impact': impact}
+            if kind == 'journey':
+                item['affected_registration_ids'] = [str(pk) for pk in RegistrationJourney.objects.filter(journey=obj).values_list('registration_id', flat=True)]
+            elif kind == 'accommodation':
+                item['affected_registration_ids'] = [str(pk) for pk in RegistrationAccommodation.objects.filter(accommodation=obj).values_list('registration_id', flat=True)]
+            elif kind == 'customfield':
+                item['affected_registration_ids'] = [str(pk) for pk in RegistrationCustomFieldValue.objects.filter(custom_field_value__custom_field=obj).values_list('registration_id', flat=True)]
+            if kind in ('journey', 'accommodation', 'customfield'):
+                item['removal_state'] = _managed_removal_state(kind, obj)
+            items.append(item)
         result = {'items': items}
         if kind == 'customvalue':
             result['custom_fields'] = [{'id': str(field.pk), 'name': field.field_name} for field in YatraCustomField.objects.filter(yatra=yatra)]

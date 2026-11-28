@@ -171,6 +171,7 @@ class YatraJourney(models.Model):
     start_datetime = models.DateTimeField()
     end_datetime = models.DateTimeField()   
     mode_of_travel = models.CharField(max_length=50, blank=True, null=True)
+    train_number = models.CharField(max_length=5, blank=True, default='')
     remarks = models.TextField(blank=True, null=True)
 
     class Meta:

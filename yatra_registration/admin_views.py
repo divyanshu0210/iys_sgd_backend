@@ -7,6 +7,7 @@ import uuid
 from django.shortcuts import get_object_or_404, render, redirect
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models.functions import Coalesce, Lower
 from django.db.models import Value
@@ -50,23 +51,46 @@ def bulk_edit_view(request, yatra_id):
 
     if request.method == "POST":
         selected_ids = request.POST.getlist("selected_regs")
-        if not selected_ids:
-            messages.warning(request, "No devotees selected.")
-            return redirect(request.path)
-
         target_regs = registrations.filter(id__in=selected_ids)
         updated = 0
 
         try:
             ticket_payload = json.loads(request.POST.get('ticket_payload') or '[]')
             removed_passengers = json.loads(request.POST.get('removed_ticket_passengers') or '[]')
+            deleted_tickets = json.loads(request.POST.get('deleted_tickets') or '[]')
+            deleted_managed = json.loads(request.POST.get('deleted_managed') or '[]')
             if not isinstance(ticket_payload, list):
                 raise ValueError
             if not isinstance(removed_passengers, list):
                 raise ValueError
+            if not isinstance(deleted_tickets, list) or len(deleted_tickets) > 100:
+                raise ValueError
+            if any(not isinstance(item, dict) or not isinstance(item.get('impact'), dict) for item in deleted_tickets):
+                raise ValueError
+            deleted_ids = [uuid.UUID(str(item['id'])) for item in deleted_tickets]
+            if len(set(deleted_ids)) != len(deleted_ids):
+                raise ValueError
+            if not isinstance(deleted_managed, list) or len(deleted_managed) > 100:
+                raise ValueError
+            if any(not isinstance(item, dict) or item.get('kind') not in ('journey', 'accommodation', 'customfield') or not isinstance(item.get('impact'), dict) for item in deleted_managed):
+                raise ValueError
+            managed_keys = [(item['kind'], uuid.UUID(str(item['id']))) for item in deleted_managed]
+            if len(set(managed_keys)) != len(managed_keys):
+                raise ValueError
             removed_passengers = {uuid.UUID(str(value)) for value in removed_passengers}
-        except (TypeError, ValueError, json.JSONDecodeError):
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
             messages.error(request, 'The ticket review data was invalid. Please upload and review the PDF again.')
+            return redirect(request.path)
+        if deleted_tickets and not request.user.has_perm('yatra_registration.change_yatraregistration'):
+            raise PermissionDenied
+        managed_models = {'journey': YatraJourney, 'accommodation': YatraAccommodation, 'customfield': YatraCustomField}
+        if deleted_managed and not request.user.has_perm('yatra_registration.change_yatraregistration'):
+            raise PermissionDenied
+        for kind, _ in managed_keys:
+            if not request.user.has_perm(f'yatra.delete_{managed_models[kind]._meta.model_name}'):
+                raise PermissionDenied
+        if not selected_ids and not deleted_tickets and not deleted_managed:
+            messages.warning(request, "No devotees selected.")
             return redirect(request.path)
 
         # ------------------ Preload all possible objects ------------------
@@ -109,6 +133,58 @@ def bulk_edit_view(request, yatra_id):
         cf_val_map = {str(c.id): c for c in cf_val_objs}
 
         with transaction.atomic():
+            from .ticket_admin_views import _managed_impact, _managed_removal_state
+            Yatra.objects.select_for_update().get(pk=yatra.pk)
+            managed_objects = []
+            for deletion, (kind, object_id) in zip(deleted_managed, managed_keys):
+                obj = managed_models[kind].objects.select_for_update().filter(yatra=yatra, pk=object_id).first()
+                if not obj or _managed_impact(kind, obj) != deletion['impact'] or _managed_removal_state(kind, obj) != deletion.get('removal_state'):
+                    messages.error(request, 'A managed item or its assignments changed. Refresh and review your changes before saving.')
+                    return redirect(request.path)
+                if kind == 'customfield' and deletion['impact'].get('values') and not request.user.has_perm('yatra.delete_yatracustomfieldvalue'):
+                    raise PermissionDenied
+                if kind == 'journey' and (str(obj.pk) in new_journey_ids or any(str(ticket.get('journey_id') or '') == str(obj.pk) for ticket in ticket_payload) or any(str(ticket.get('journey_id') or '') == str(obj.pk) for ticket in deleted_tickets)):
+                    messages.error(request, 'A journey pending removal also has pending ticket or journey changes. Undo one of those changes before saving.')
+                    return redirect(request.path)
+                if kind == 'accommodation' and str(obj.pk) in new_acc_ids:
+                    messages.error(request, 'An accommodation pending removal also has a new assignment. Undo one of those changes before saving.')
+                    return redirect(request.path)
+                managed_objects.append((kind, obj))
+            # Check all removals before changing any rows, including the journey
+            # and exact passenger assignments the user saw when marking them.
+            locked_entries = {str(entry.pk): entry for entry in TicketPoolEntry.objects.select_for_update().filter(yatra=yatra, pk__in=deleted_ids)}
+            deletion_allocations = {}
+            for deletion in deleted_tickets:
+                entry = locked_entries.get(str(deletion['id']))
+                if not entry or str(entry.journey_id or '') != str(deletion.get('journey_id') or '') or entry.pnr != deletion.get('pnr'):
+                    messages.error(request, 'A ticket changed or was removed. Refresh and review your changes before saving.')
+                    return redirect(request.path)
+                rows = RailwayPNRPassenger.objects.select_for_update().filter(
+                    pnr_record__journey_id=entry.journey_id, pnr_record__pnr=entry.pnr,
+                    registration_journey__journey_id=entry.journey_id,
+                    registration_journey__registration__yatra=yatra,
+                ) if entry.journey_id else RailwayPNRPassenger.objects.none()
+                assigned = list(rows.values_list('pk', 'registration_journey_id'))
+                deletion_allocations[str(entry.pk)] = {allocation_id for _, allocation_id in assigned}
+                impact = {'passenger_assignments': len(assigned), 'passenger_ids': sorted(f'{pk}:{allocation_id}' for pk, allocation_id in assigned)}
+                if deletion['impact'] != impact or any(str(ticket.get('pool_entry_id') or '') == str(entry.pk) for ticket in ticket_payload):
+                    messages.error(request, 'Ticket assignments changed or are under review. Refresh and review your changes before saving.')
+                    return redirect(request.path)
+            selected_reg_ids = {str(reg.pk) for reg in target_regs}
+            for ticket in ticket_payload:
+                for passenger in ticket.get('passengers', []):
+                    new_registration = str(passenger.get('registration') or '')
+                    if not new_registration and not passenger.get('explicit_unassign'):
+                        continue
+                    previous_registration = str(passenger.get('assigned_registration') or '')
+                    existing = RailwayPNRPassenger.objects.select_for_update().filter(
+                        pnr_record__journey_id=ticket.get('journey_id'), pnr_record__pnr=ticket.get('pnr'),
+                        serial_number=passenger.get('serial_number'),
+                    ).select_related('registration_journey').first()
+                    actual_registration = str(existing.registration_journey.registration_id) if existing and existing.registration_journey_id else ''
+                    if actual_registration != previous_registration or (previous_registration and previous_registration != new_registration and previous_registration not in selected_reg_ids):
+                        messages.error(request, 'A ticket assignment changed. Refresh and review it again before saving.')
+                        return redirect(request.path)
             # Only detach passengers belonging to selected registrations in
             # this Yatra. The shared PNR and its other passengers remain.
             RailwayPNRPassenger.objects.filter(
@@ -348,12 +424,22 @@ def bulk_edit_view(request, yatra_id):
                         defaults=defaults,
                     )
 
-        messages.success(request, f"Successfully updated {updated} devotee(s)!")
+            for entry in locked_entries.values():
+                if entry.journey_id:
+                    RegistrationJourney.objects.filter(pk__in=deletion_allocations[str(entry.pk)], vehicle_number=entry.pnr).update(vehicle_number=None, seat_number=None)
+                    RailwayPNR.objects.filter(journey_id=entry.journey_id, pnr=entry.pnr).delete()
+                entry.delete()
+            for kind, obj in managed_objects:
+                if kind == 'journey':
+                    TicketPoolEntry.objects.filter(yatra=yatra, journey=obj).delete()
+                obj.delete()
+
+        messages.success(request, f"Saved changes: {updated} devotee(s) updated, {len(deleted_tickets)} ticket(s) and {len(deleted_managed)} managed item(s) removed.")
         return redirect(f'{request.path}?saved=1')
 
     # GET request — show form
     context = {
-        'title': f"Bulk Edit — {yatra.title}",
+        'title': f"Bulk Edit — {yatra.title} ({registrations.count()} devotees)",
         'yatra': yatra,
         'registrations': registrations,
         'accommodations': YatraAccommodation.objects.filter(yatra=yatra),

@@ -7,7 +7,7 @@ from django.urls import path
 from .admin_views import *
 from .ticket_admin_views import (
     preview_train_ticket, create_ticket_journey, ticket_journey_detail, delete_ticket_journey,
-    list_saved_tickets, open_saved_tickets, assign_saved_tickets_journey, delete_saved_ticket, download_ticket_document, manage_yatra_items,
+    list_saved_tickets, open_saved_tickets, assign_saved_tickets_journey, unlink_saved_ticket_journey, delete_saved_ticket, download_ticket_document, manage_yatra_items, journey_train_route,
 )
 from django.utils import timezone
 from django import forms
@@ -367,11 +367,13 @@ class YatraRegistrationAdmin(ActiveYatraAdminMixin, admin.ModelAdmin):
         urls = super().get_urls()
         custom_urls = [
             path('bulk-edit/<uuid:yatra_id>/ticket-preview/', self.admin_site.admin_view(preview_train_ticket), name='yatra_ticket_preview'),
+            path('bulk-edit/<uuid:yatra_id>/journey-train-route/', self.admin_site.admin_view(journey_train_route), name='yatra_journey_train_route'),
             path('bulk-edit/<uuid:yatra_id>/ticket-pool/', self.admin_site.admin_view(list_saved_tickets), name='yatra_ticket_pool'),
             path('bulk-edit/<uuid:yatra_id>/manage/<str:kind>/', self.admin_site.admin_view(manage_yatra_items), name='yatra_manage_items'),
             path('bulk-edit/<uuid:yatra_id>/ticket-pool/<uuid:ticket_id>/delete/', self.admin_site.admin_view(delete_saved_ticket), name='yatra_ticket_pool_delete'),
             path('bulk-edit/<uuid:yatra_id>/ticket-pool/open/', self.admin_site.admin_view(open_saved_tickets), name='yatra_ticket_pool_open'),
             path('bulk-edit/<uuid:yatra_id>/ticket-pool/link/', self.admin_site.admin_view(assign_saved_tickets_journey), name='yatra_ticket_pool_link'),
+            path('bulk-edit/<uuid:yatra_id>/ticket-pool/<uuid:ticket_id>/unlink/', self.admin_site.admin_view(unlink_saved_ticket_journey), name='yatra_ticket_pool_unlink'),
             path('bulk-edit/<uuid:yatra_id>/ticket-document/<uuid:document_id>/', self.admin_site.admin_view(download_ticket_document), name='yatra_ticket_document'),
             path('bulk-edit/<uuid:yatra_id>/ticket-journey/', self.admin_site.admin_view(create_ticket_journey), name='yatra_ticket_journey'),
             path('bulk-edit/<uuid:yatra_id>/ticket-journey/<uuid:journey_id>/', self.admin_site.admin_view(ticket_journey_detail), name='yatra_ticket_journey_detail'),
