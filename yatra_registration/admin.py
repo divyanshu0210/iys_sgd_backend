@@ -1,3 +1,5 @@
+import re
+
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.contrib.admin import RelatedOnlyFieldListFilter
@@ -13,11 +15,28 @@ from django.utils import timezone
 from django import forms
 from django.contrib import admin
 from django.urls import reverse
-from django.utils.html import format_html, format_html_join
+from django.utils.html import conditional_escape, format_html, format_html_join
 from django.db.models import OuterRef, Prefetch, Q, Subquery
 from userProfile.models import Bace
 from django.contrib.admin import SimpleListFilter
 from yatra.admin_utils import ActiveYatraAdminMixin
+
+
+def _admin_station_code(value):
+    match = re.search(r'\(([A-Z0-9]{2,6})\)\s*$', str(value or ''), re.I)
+    return match.group(1).upper() if match else str(value or '')
+
+
+def _admin_compact_seat(value):
+    text = str(value or '').strip()
+    if not text:
+        return '—'
+    return re.sub(
+        r'(?:/|\s+)(?:SIDE\s+)?(?:UPPER|LOWER|MIDDLE|SU|SL|SM)\s*$',
+        '',
+        text,
+        flags=re.I,
+    ).strip()
 
 class YatraListFilter(SimpleListFilter):
     title = 'Yatra'
@@ -494,33 +513,87 @@ class YatraRegistrationAdmin(ActiveYatraAdminMixin, admin.ModelAdmin):
     @admin.display(description="Journey")
     def journey_summary(self, obj):
         def compute():
-            journeys = getattr(obj, '_pref_journeys', [])
+            journeys = getattr(obj, '_pref_journeys', None)
+            if journeys is None:
+                journeys = list(
+                    obj.journey_allocations.select_related('journey').prefetch_related(
+                        'railway_pnr_passengers__pnr_record'
+                    ).all()
+                )
             if not journeys:
                 return "No journey assigned"
 
+            passengers_by_journey = {
+                id(j): list(j.railway_pnr_passengers.all())
+                for j in journeys
+            }
+            show_legacy_column = any(
+                not passengers_by_journey[id(j)] for j in journeys
+            )
+            legacy_header = (
+                "<td style='padding:8px;'>Vehicle/Seat</td>"
+                if show_legacy_column else ""
+            )
+
             html = ["<table style='width:100%; border-collapse:collapse; font-family:system-ui;'>"]
-            html.append("""
+            html.append(f"""
                 <tr style='background:#f7f7f7; font-weight:600;'>
                     <td style='padding:8px;width:25%;'>Type</td>
                     <td style='padding:8px;width:45%;'>Route</td>
-                    <td style='padding:8px;'>Vehicle/Seat</td>
+                    {legacy_header}
                 </tr>
             """)
 
             for idx, j in enumerate(journeys):
                 bg = "#ffffff" if idx % 2 == 0 else "#f9f9f9"
+                legacy_details = ""
+                if not passengers_by_journey[id(j)]:
+                    legacy_details = (
+                        f"Vehicle: <strong>{conditional_escape(j.vehicle_number or '—')}</strong><br>"
+                        f"Seat: <strong>{conditional_escape(_admin_compact_seat(j.seat_number))}</strong>"
+                    )
+                legacy_cell = (
+                    f"<td style='padding:8px;'>{legacy_details}</td>"
+                    if show_legacy_column else ""
+                )
                 html.append(f"""
                     <tr style="background:{bg}; border-bottom:1px solid #eee;">
                         <td style="padding:8px; font-weight:600;">{j.journey.type.upper()}</td>
-                        <td style="padding:8px;">{j.journey.from_location} → {j.journey.to_location}</td>
-                        <td style="padding:8px;">
-                            Vehicle: <strong>{j.vehicle_number or '—'}</strong><br>
-                            Seat: <strong>{j.seat_number or '—'}</strong>
-                        </td>
+                        <td style="padding:8px; white-space:nowrap;">{_admin_station_code(j.journey.from_location)} → {_admin_station_code(j.journey.to_location)}</td>
+                        {legacy_cell}
                     </tr>
                 """)
 
             html.append("</table>")
+
+            # Add the same ticket-level details shown by the bulk-edit journey
+            # cards, so this column reflects the actual assignment per devotee.
+            for j in journeys:
+                passengers = passengers_by_journey[id(j)]
+                if not passengers:
+                    continue
+                html.append("<div style='margin:4px 0 8px; padding:2px 0; font-size:12px;'>")
+                for passenger in passengers:
+                    pnr = passenger.pnr_record
+                    status = (
+                        passenger.current_details or passenger.current_status
+                        or passenger.booking_details or passenger.booking_status
+                        or 'Status unavailable'
+                    )
+                    route = f"{_admin_station_code(pnr.from_location)} → {_admin_station_code(pnr.to_location)}"
+                    status = _admin_compact_seat(status)
+                    name = f": {passenger.ticket_name}" if passenger.ticket_name else ''
+                    html.append(
+                        f"<div style='display:flex; align-items:baseline; gap:8px; "
+                        f"white-space:nowrap; border-left:3px solid #2684c7; "
+                        f"padding:4px 7px; margin:3px 0; background:#fafafa;'>"
+                        f"<span style='font-weight:600;'>{conditional_escape(route)}</span>"
+                        f"<span style='color:#555;'>PNR {conditional_escape(pnr.pnr)} · "
+                        f"P{passenger.serial_number}{conditional_escape(name)} · "
+                        f"{conditional_escape(status)}</span></div>"
+                    )
+                html.append("</div>")
+
             return format_html("".join(html))
 
         return self._cache(obj, 'journey', compute)
@@ -636,7 +709,9 @@ class YatraRegistrationAdmin(ActiveYatraAdminMixin, admin.ModelAdmin):
             ),
             Prefetch(
                 'journey_allocations',
-                queryset=RegistrationJourney.objects.select_related('journey'),
+                queryset=RegistrationJourney.objects.select_related('journey').prefetch_related(
+                    'railway_pnr_passengers__pnr_record'
+                ),
                 to_attr='_pref_journeys',
             ),
             Prefetch(
