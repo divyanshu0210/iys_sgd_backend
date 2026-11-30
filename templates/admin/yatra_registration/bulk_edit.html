@@ -232,6 +232,8 @@
   .ticket-pool-filter { display:inline-flex; flex:none; align-items:center; justify-content:center; width:23px; height:23px; padding:3px; border:1px solid var(--border-color, #ddd); border-radius:5px; background:transparent; color:var(--link-fg, #417690); cursor:pointer; }
   .ticket-pool-filter svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   .ticket-pool-filter:hover, .ticket-pool-filter[aria-pressed="true"] { border-color:var(--link-fg, #417690); background:var(--primary, #417690); color:#fff; }
+  .ticket-pool-item.ticket-card-focused { outline:2px solid var(--link-fg, #417690); outline-offset:2px; background:#e5f2fb; }
+  .data-row.assigned-ticket-focused > td { background:#e5f2fb !important; box-shadow:inset 0 2px 0 #417690, inset 0 -2px 0 #417690; }
   .ticket-pool-delete { display:inline-flex; flex:none; align-items:center; justify-content:center; width:20px; height:20px; padding:0; border:1px solid var(--border-color, #ddd); border-radius:5px; background:transparent; color:#ba3034; font-size:15px; line-height:1; cursor:pointer; }
   .ticket-pool-delete:hover, .ticket-pool-delete:focus-visible { border-color:#ba3034; background:var(--darkened-bg, #f5f5f5); }
   .ticket-pool-item.is-pending-delete { border-color:#c47b17; background:var(--darkened-bg, #fff7e6); }
@@ -244,6 +246,15 @@
   .journey-ticket-card { margin:6px 0; padding:12px; border:1px solid var(--border-color, #d9e5de); border-left:4px solid #399a61; border-radius:7px; background:var(--body-bg, #fff); color:var(--body-fg, #333); }
   .journey-ticket-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
   .journey-ticket-heading strong { line-height:1.4; }
+  .journey-ticket-heading .journey-actions { display:inline-flex; flex:none; align-items:center; gap:4px; }
+  .journey-ticket-heading .move-journey-btn { border:1px solid #417690; border-radius:4px; padding:3px 6px; background:#fff; color:#417690; cursor:pointer; font-size:11px; }
+  .journey-ticket-heading .move-journey-btn:hover { background:#e5f2fb; }
+  .journey-ticket-heading .remove-btn { display:inline-flex; align-items:center; justify-content:center; }
+  .journey-ticket-heading .remove-btn svg { width:18px; height:18px; fill:currentColor; }
+  .journey-ticket-heading .journey-move-picker { display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; }
+  .journey-ticket-heading .journey-move-picker select { max-width:180px; font-size:11px; }
+  .journey-ticket-card.pending-journey-move { border-color:#417690; background:#e5f2fb; }
+  .journey-ticket-card.pending-journey-move::after { content:'Journey move pending save'; display:block; margin-top:6px; color:#417690; font-size:11px; font-weight:600; }
   .journey-ticket-heading .remove-btn { flex:none; border:0; border-radius:50%; width:23px; height:23px; background:#ba4545; color:#fff; cursor:pointer; }
   .journey-legacy-fields { margin-top:10px; color:var(--body-quiet-color, #666); }
   .journey-legacy-fields[hidden] { display:none; }
@@ -279,6 +290,7 @@
   .change-map-thumb { position:absolute; left:2px; right:2px; border-radius:5px; background:#41769055; pointer-events:none; }
   .change-map-mark { position:absolute; left:1px; width:12px; height:7px; min-height:0; padding:0; border:0; border-radius:2px; background:#d77900; cursor:pointer; transform:translateY(-50%); }
   .change-map-mark.ticket-filter-mark { background:#417690; }
+  .change-map-mark.assigned-ticket-mark { width:16px; height:10px; left:-1px; background:#417690; box-shadow:0 0 0 2px #e5f2fb; }
   .change-map-mark:hover, .change-map-mark:focus { height:11px; background:#a54f00; outline:2px solid var(--body-fg, #333); }
   .bulk-save-dock { position:fixed; left:0; right:calc(var(--saved-ticket-width) + 8px); bottom:0; z-index:99; display:flex; justify-content:flex-start; align-items:center; gap:12px; min-height:64px; box-sizing:border-box; padding:8px 32px 8px 16px; background:var(--body-bg, #fff); border-top:1px solid var(--border-color, #ddd); box-shadow:0 -2px 10px #0002; }
   .bulk-save-dock button { font-size:14px; padding:12px 20px; color:#fff; border:0; border-radius:7px; box-shadow:0 3px 12px #0004; }
@@ -288,6 +300,9 @@
   .bulk-save-dock #ticket-apply { background:#417690; cursor:pointer; }
   .bulk-save-dock #ticket-apply:disabled { background:#6c757d; cursor:not-allowed; }
   .bulk-save-dock #ticket-apply[hidden] { display:none; }
+  .bulk-save-dock #ticket-selection-cancel { background:#fff; color:#8a3b12; border:1px solid #c46b2c; box-shadow:none; cursor:pointer; }
+  .bulk-save-dock #ticket-selection-cancel:hover, .bulk-save-dock #ticket-selection-cancel:focus-visible { background:#fff3e8; border-color:#a94f0f; color:#6f2c0b; }
+  .bulk-save-dock #ticket-selection-cancel[hidden] { display:none; }
   .bulk-table { width:100%; min-width:850px; font-size:13px; border-collapse:collapse; }
   .bulk-table .data-row > td:nth-child(-n+3) { cursor:pointer; }
   .bulk-table .data-row.ticket-filter-match > td { background:#e5f2fb; }
@@ -456,7 +471,8 @@
 
   <form method="post" id="bulkForm">
     {% csrf_token %}
-    <input type="hidden" name="ticket_payload" id="ticket-payload" value="[]">
+  <input type="hidden" name="ticket_payload" id="ticket-payload" value="[]">
+  <input type="hidden" name="journey_moves" id="journey-moves" value="[]">
     <input type="hidden" name="removed_ticket_passengers" id="removed-ticket-passengers" value="[]">
     <input type="hidden" name="deleted_tickets" id="deleted-tickets" value="[]">
     <input type="hidden" name="deleted_managed" id="deleted-managed" value="[]">
@@ -522,7 +538,7 @@
                 {% for alloc in reg.journey_allocations.all %}
                   <div class="entry-box journey-ticket-card" data-journey-id="{{ alloc.journey_id }}">
                     <div class="journey-ticket-heading"><strong>{{ alloc.journey.type|capfirst }}: {{ alloc.journey.from_location }} → {{ alloc.journey.to_location }}</strong>
-                    <button type="button" class="remove-btn" aria-label="Remove journey">×</button></div>
+                    <span class="journey-actions"><button type="button" class="move-journey-btn" aria-label="Move journey to another devotee">Move</button><button type="button" class="remove-btn" aria-label="Delete journey" title="Delete journey"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h8l1 2h4v2h-2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9H3V7h4l1-2zm1 4v9h2V9H9zm4 0v9h2V9h-2zM9 3h6v2H9V3z"/></svg></button></span></div>
                     <div class="ticket-segment-assignments">
                       {% for passenger in alloc.railway_pnr_passengers.all %}
                         <div class="ticket-assignment" data-passenger-id="{{ passenger.id }}" data-pnr="{{ passenger.pnr_record.pnr }}" data-serial="{{ passenger.serial_number }}" data-start="{{ passenger.pnr_record.raw_response.start_datetime|default:'' }}" data-date="{{ passenger.pnr_record.journey_date|date:'Y-m-d' }}"><div class="ticket-assignment-header"><span class="ticket-assignment-route">{{ passenger.pnr_record.from_location }} → {{ passenger.pnr_record.to_location }}</span><button type="button" class="ticket-segment-remove" aria-label="Remove PNR {{ passenger.pnr_record.pnr }} assignment">×</button></div><div class="ticket-assignment-meta"><span>PNR {{ passenger.pnr_record.pnr }}</span><span>P{{ passenger.serial_number }}{% if passenger.ticket_name %}: {{ passenger.ticket_name }}{% endif %}</span><span>{{ passenger.current_details|default:passenger.current_status|default:'Status unavailable'|compact_ticket_seat }}</span></div></div>
@@ -570,6 +586,7 @@
     <div id="bulk-table-scrollbar" class="bulk-table-scrollbar" hidden aria-label="Scroll devotee table horizontally"><div class="bulk-table-scrollbar-track"></div></div>
     <div class="bulk-save-dock">
       <button type="button" id="ticket-apply" hidden disabled>Apply to rows for review</button>
+      <button type="button" id="ticket-selection-cancel" hidden>Cancel selection</button>
       <p id="ticket-match-count" class="ticket-status" aria-live="polite" hidden></p>
       <p id="ticket-apply-message" class="ticket-feedback" role="status" aria-live="polite"></p>
       <button type="submit" id="saveBtn" class="default" disabled
@@ -822,6 +839,94 @@ function updateJourneyLegacyFields(box) {
   }
 }
 
+function readJourneyMoves() {
+  return JSON.parse(document.getElementById('journey-moves').value || '[]');
+}
+
+function writeJourneyMoves(moves) {
+  document.getElementById('journey-moves').value = JSON.stringify(moves);
+}
+
+function journeyMoveFor(sourceRegistration, journeyId) {
+  return readJourneyMoves().find(move => move.source_registration === sourceRegistration && move.journey_id === journeyId);
+}
+
+function setJourneyMove(box, targetRow) {
+  const sourceRow = box.closest('.data-row');
+  const sourceRegistration = sourceRow.dataset.regId;
+  const journeyId = box.dataset.journeyId;
+  const moves = readJourneyMoves().filter(move => !(move.source_registration === sourceRegistration && move.journey_id === journeyId));
+  if (targetRow) {
+    moves.push({source_registration: sourceRegistration, target_registration: targetRow.dataset.regId, journey_id: journeyId});
+    box.classList.add('pending-journey-move');
+    box.dataset.moveTarget = targetRow.dataset.regId;
+    markChanged(sourceRow);
+    targetRow.querySelector('.row-select').checked = true;
+    markChanged(targetRow);
+  } else {
+    box.classList.remove('pending-journey-move');
+    delete box.dataset.moveTarget;
+  }
+  writeJourneyMoves(moves);
+  updateSelection();
+  if (moves.length || document.querySelector('.data-row.changed')) enableSaveButton(); else disableSaveButton();
+}
+
+function clearJourneyMovesForRegistration(registrationId) {
+  const removed = readJourneyMoves().filter(move => move.source_registration === registrationId || move.target_registration === registrationId);
+  writeJourneyMoves(readJourneyMoves().filter(move => move.source_registration !== registrationId && move.target_registration !== registrationId));
+  removed.forEach(move => {
+    const sourceRow = document.querySelector(`.data-row[data-reg-id="${move.source_registration}"]`);
+    const box = sourceRow?.querySelector(`.entry-box[data-journey-id="${move.journey_id}"]`);
+    if (!box) return;
+    box.classList.remove('pending-journey-move');
+    delete box.dataset.moveTarget;
+    const button = box.querySelector('.move-journey-btn');
+    if (button) { button.textContent = 'Move'; button.title = 'Move this journey and its ticket assignments'; }
+  });
+}
+
+function openJourneyMovePicker(box) {
+  const heading = box.querySelector('.journey-ticket-heading');
+  const actions = heading.querySelector('.journey-actions');
+  const sourceRow = box.closest('.data-row');
+  const existing = journeyMoveFor(sourceRow.dataset.regId, box.dataset.journeyId);
+  if (existing) {
+    if (!confirm('Undo this pending journey move?')) return;
+    setJourneyMove(box, null);
+    const button = actions.querySelector('.move-journey-btn');
+    button.textContent = 'Move';
+    button.title = 'Move this journey and its ticket assignments';
+    return;
+  }
+  if (heading.querySelector('.journey-move-picker')) return;
+  const picker = document.createElement('span'); picker.className = 'journey-move-picker';
+  const select = document.createElement('select');
+  select.innerHTML = '<option value="">Move to devotee…</option>';
+  document.querySelectorAll('.data-row').forEach(row => {
+    if (row === sourceRow) return;
+    if (row.querySelector(`.entry-box[data-journey-id="${box.dataset.journeyId}"]`)) return;
+    const name = row.querySelector('td:nth-child(3) strong')?.textContent.trim() || 'Devotee';
+    select.add(new Option(name, row.dataset.regId));
+  });
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
+  cancel.addEventListener('click', () => picker.remove());
+  select.addEventListener('change', () => {
+    const targetRow = document.querySelector(`.data-row[data-reg-id="${select.value}"]`);
+    if (!targetRow) return;
+    const targetName = targetRow.querySelector('td:nth-child(3) strong')?.textContent.trim() || 'the selected devotee';
+    if (!confirm(`Move this journey and all its ticket assignments to ${targetName}?`)) { select.value = ''; return; }
+    setJourneyMove(box, targetRow);
+    picker.remove();
+    const button = actions.querySelector('.move-journey-btn');
+    button.textContent = 'Undo move';
+    button.title = 'Undo this pending journey move';
+  });
+  picker.append(select, cancel);
+  actions.insertBefore(picker, actions.querySelector('.remove-btn'));
+  select.focus();
+}
+
 const assignedTicketRouteOrders = JSON.parse(document.getElementById('assigned-ticket-route-orders').textContent);
 
 function sortJourneyTicketSegments(container) {
@@ -846,7 +951,7 @@ document.querySelectorAll('.ticket-segment-assignments').forEach(sortJourneyTick
   }
   function render() {
     scheduled = false;
-    const rows = Array.from(document.querySelectorAll('.data-row.changed, .data-row.pending-ticket-deletion, .data-row.pending-managed-removal, .data-row.ticket-filter-match')).filter(row => row.getClientRects().length);
+    const rows = Array.from(document.querySelectorAll('.data-row.changed, .data-row.pending-ticket-deletion, .data-row.pending-managed-removal, .data-row.ticket-filter-match, .data-row.assigned-ticket-focused')).filter(row => row.getClientRects().length);
     const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, window.innerHeight);
     map.hidden = docHeight <= window.innerHeight;
     const visibleFraction = Math.min(1, window.innerHeight / docHeight);
@@ -867,6 +972,7 @@ document.querySelectorAll('.ticket-segment-assignments').forEach(sortJourneyTick
         rowMarks.set(row, button); marks.appendChild(button);
       }
       button.classList.toggle('ticket-filter-mark', row.classList.contains('ticket-filter-match') && !row.classList.contains('changed') && !row.classList.contains('pending-ticket-deletion'));
+      button.classList.toggle('assigned-ticket-mark', row.classList.contains('assigned-ticket-focused'));
       button.style.top = `${Math.min(100, Math.max(0, (row.getBoundingClientRect().top + window.scrollY + row.offsetHeight / 2) / docHeight * 100))}%`;
     });
   }
@@ -921,6 +1027,19 @@ function clearPendingTicketAssignments(registrationId, journeyId, pnr, serial) {
   payloadInput.value = JSON.stringify(payload);
 }
 document.addEventListener('click', e => {
+  if (e.target.closest('.move-journey-btn')) {
+    openJourneyMovePicker(e.target.closest('.entry-box'));
+    return;
+  }
+  const clickedTicket = e.target.closest('.ticket-assignment');
+  if (clickedTicket && !e.target.closest('button, input, select, a')) {
+    const box = clickedTicket.closest('.entry-box');
+    const row = clickedTicket.closest('.data-row');
+    document.dispatchEvent(new CustomEvent('select-assigned-ticket', {
+      detail: {journeyId: box?.dataset.journeyId || '', pnr: clickedTicket.dataset.pnr || '', registrationId: row?.dataset.regId || ''},
+    }));
+    return;
+  }
   if (e.target.classList.contains('ticket-segment-remove')) {
     const segment = e.target.closest('.ticket-assignment');
     const box = segment.closest('.entry-box');
@@ -958,6 +1077,10 @@ document.addEventListener('click', e => {
   if (e.target.classList.contains('remove-btn')) {
     const row = e.target.closest('.data-row');
     const box = e.target.closest('.entry-box');
+    if (box?.classList.contains('pending-journey-move')) {
+      window.alert('Undo the pending journey move before removing this journey.');
+      return;
+    }
     if (box.dataset.journeyId) {
       if (!confirm('Remove this journey and its ticket assignments for this devotee?')) return;
       if (window.rollbackPendingTicketCard?.(box)) return;
@@ -1641,6 +1764,69 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
   }
   let poolLoaded = false;
   let highlightedTicket = null;
+  let selectedAssignedTicket = null;
+  const ticketSelectionCancel = byId('ticket-selection-cancel');
+  function restoreAssignedTicketFocus({scroll = false} = {}) {
+    if (!selectedAssignedTicket) return;
+    const {journeyId, pnr, registrationId} = selectedAssignedTicket;
+    const row = document.querySelector(`.data-row[data-reg-id="${registrationId}"]`);
+    row?.classList.add('assigned-ticket-focused');
+    const card = Array.from(document.querySelectorAll('.ticket-pool-item'))
+      .find(item => item.dataset.pnr === pnr);
+    if (!card) return;
+    card.classList.add('ticket-card-focused');
+    card.closest('.ticket-pool-group')?.setAttribute('open', '');
+    card.closest('.ticket-pool-complete')?.setAttribute('open', '');
+    if (scroll) card.scrollIntoView({behavior: 'smooth', block: 'center'});
+    ticketSelectionCancel.hidden = false;
+    window.setTimeout(() => card.classList.remove('ticket-card-focused'), 1800);
+  }
+  document.addEventListener('select-assigned-ticket', async event => {
+    const journeyId = String(event.detail?.journeyId || '');
+    const pnr = String(event.detail?.pnr || '');
+    const registrationId = String(event.detail?.registrationId || '');
+    if (!journeyId || !pnr) return;
+
+    document.querySelectorAll('.data-row.assigned-ticket-focused').forEach(row => row.classList.remove('assigned-ticket-focused'));
+    selectedAssignedTicket = {journeyId, pnr, registrationId};
+    restoreAssignedTicketFocus();
+
+    byId('sidebar-management').open = true;
+    const selector = byId('sidebar-management-select');
+    if (!Array.from(selector.options).some(option => option.value === journeyId)) return;
+    selector.value = journeyId;
+    selector.dispatchEvent(new Event('change', {bubbles: true}));
+    await refreshTicketPool();
+    const card = Array.from(document.querySelectorAll('.ticket-pool-item'))
+      .find(item => item.dataset.pnr === pnr);
+    if (!card) return;
+    const checkbox = card.querySelector('.ticket-pool-select');
+    if (checkbox && !checkbox.checked) {
+      checkbox.checked = true;
+      checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    // Opening the ticket can reset the review while the journey context changes.
+    // Restore this state after that async transition so Cancel and the scrollbar
+    // marker remain available for the originating row.
+    selectedAssignedTicket = {journeyId, pnr, registrationId};
+    restoreAssignedTicketFocus({scroll: true});
+  });
+  ticketSelectionCancel.addEventListener('click', () => {
+    if (!selectedAssignedTicket) return;
+    const {journeyId, pnr, registrationId} = selectedAssignedTicket;
+    const card = Array.from(document.querySelectorAll('.ticket-pool-item'))
+      .find(item => item.dataset.pnr === pnr);
+    const checkbox = card?.querySelector('.ticket-pool-select');
+    if (checkbox?.checked) {
+      checkbox.checked = false;
+      checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+      if (checkbox.checked) return;
+    }
+    document.querySelector(`.data-row[data-reg-id="${registrationId}"]`)?.classList.remove('assigned-ticket-focused');
+    card?.classList.remove('ticket-card-focused');
+    selectedAssignedTicket = null;
+    ticketSelectionCancel.hidden = true;
+  });
   function applyTicketPnrSearch() {
     const query = (byId('ticket-pnr-search')?.value || '').trim().toLocaleLowerCase();
     document.querySelectorAll('.ticket-pool-item').forEach(box => {
@@ -1890,6 +2076,7 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       if (passenger.assigned_registration === registrationId && passenger.explicit_unassign) passenger.explicit_unassign = false;
     }));
     byId('ticket-payload').value = JSON.stringify(payload.filter(item => (item.passengers || []).some(passenger => passenger.registration || passenger.explicit_unassign)));
+    clearJourneyMovesForRegistration(registrationId);
 
     tickets.forEach((current, ticketIndex) => current.passengers.forEach((passenger, passengerIndex) => {
       const select = document.querySelector(`#ticket-passengers tr[data-ticket-index="${ticketIndex}"][data-passenger-index="${passengerIndex}"] .ticket-match`);
@@ -2570,6 +2757,9 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
   }
   function resetTicketReview({clearPoolSelection = false} = {}) {
     if (clearPoolSelection) clearTicketPoolSelection();
+    selectedAssignedTicket = null;
+    ticketSelectionCancel.hidden = true;
+    document.querySelectorAll('.data-row.assigned-ticket-focused').forEach(row => row.classList.remove('assigned-ticket-focused'));
     byId('ticket-review').hidden = true;
     ticket = null;
     tickets = [];
@@ -2943,8 +3133,13 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
         if (select) previousMatches.set(`${item.pool_entry_id}:${passenger.serial_number}`, {value: select.value, userChanged: select.dataset.userChanged, seat: row.querySelector('.ticket-seat')?.value});
       }));
       const parsed = await post('{% url "admin:yatra_ticket_pool_open" yatra.id %}', {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ticket_ids: ids})});
+      const assignedSelection = selectedAssignedTicket;
       resetTicketReview();
       showTicketReview(parsed);
+      if (assignedSelection) {
+        selectedAssignedTicket = assignedSelection;
+        restoreAssignedTicketFocus();
+      }
       tickets.forEach((item, ticketIndex) => item.passengers.forEach((passenger, passengerIndex) => {
         const previous = previousMatches.get(`${item.pool_entry_id}:${passenger.serial_number}`);
         if (!previous) return;
@@ -3224,11 +3419,13 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
         box.dataset.ticketCreated = 'true';
         const heading = document.createElement('div'); heading.className = 'journey-ticket-heading';
         const title = document.createElement('strong'); title.textContent = label;
-        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-btn'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Remove journey');
+        const actions = document.createElement('span'); actions.className = 'journey-actions';
+        const move = document.createElement('button'); move.type = 'button'; move.className = 'move-journey-btn'; move.textContent = 'Move'; move.setAttribute('aria-label', 'Move journey to another devotee');
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-btn'; remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h8l1 2h4v2h-2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9H3V7h4l1-2zm1 4v9h2V9H9zm4 0v9h2V9h-2zM9 3h6v2H9V3z"/></svg>'; remove.setAttribute('aria-label', 'Delete journey'); remove.title = 'Delete journey';
         const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = `new_journey_id_${item.registration}_${uid}`; hidden.value = journeyId;
         const vehicle = document.createElement('input'); vehicle.name = `new_veh_${item.registration}_${uid}`; vehicle.size = 14;
         const seat = document.createElement('input'); seat.name = `new_seat_${item.registration}_${uid}`; seat.size = 12;
-        heading.append(title, remove);
+        actions.append(move, remove); heading.append(title, actions);
         const legacy = document.createElement('details'); legacy.className = 'journey-legacy-fields';
         const summary = document.createElement('summary'); summary.textContent = 'Vehicle and seat fields';
         const inputs = document.createElement('div'); inputs.className = 'journey-legacy-inputs';

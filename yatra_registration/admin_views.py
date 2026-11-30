@@ -64,6 +64,7 @@ def bulk_edit_view(request, yatra_id):
             removed_passengers = json.loads(request.POST.get('removed_ticket_passengers') or '[]')
             deleted_tickets = json.loads(request.POST.get('deleted_tickets') or '[]')
             deleted_managed = json.loads(request.POST.get('deleted_managed') or '[]')
+            journey_moves = json.loads(request.POST.get('journey_moves') or '[]')
             if not isinstance(ticket_payload, list):
                 raise ValueError
             if not isinstance(removed_passengers, list):
@@ -78,6 +79,22 @@ def bulk_edit_view(request, yatra_id):
             if not isinstance(deleted_managed, list) or len(deleted_managed) > 100:
                 raise ValueError
             if any(not isinstance(item, dict) or item.get('kind') not in ('journey', 'accommodation', 'customfield') or not isinstance(item.get('impact'), dict) for item in deleted_managed):
+                raise ValueError
+            if not isinstance(journey_moves, list) or len(journey_moves) > 100:
+                raise ValueError
+            if any(not isinstance(item, dict) for item in journey_moves):
+                raise ValueError
+            journey_moves = [
+                {
+                    'source_registration': uuid.UUID(str(item['source_registration'])),
+                    'target_registration': uuid.UUID(str(item['target_registration'])),
+                    'journey_id': uuid.UUID(str(item['journey_id'])),
+                }
+                for item in journey_moves
+            ]
+            if any(item['source_registration'] == item['target_registration'] for item in journey_moves):
+                raise ValueError
+            if len({(item['source_registration'], item['journey_id']) for item in journey_moves}) != len(journey_moves):
                 raise ValueError
             managed_keys = [(item['kind'], uuid.UUID(str(item['id']))) for item in deleted_managed]
             if len(set(managed_keys)) != len(managed_keys):
@@ -94,8 +111,18 @@ def bulk_edit_view(request, yatra_id):
         for kind, _ in managed_keys:
             if not request.user.has_perm(f'yatra.delete_{managed_models[kind]._meta.model_name}'):
                 raise PermissionDenied
-        if not selected_ids and not deleted_tickets and not deleted_managed:
+        if not selected_ids and not deleted_tickets and not deleted_managed and not journey_moves:
             messages.warning(request, "No devotees selected.")
+            return redirect(request.path)
+
+        selected_reg_ids = {str(reg.pk) for reg in target_regs}
+        move_reg_ids = {
+            str(value)
+            for item in journey_moves
+            for value in (item['source_registration'], item['target_registration'])
+        }
+        if not move_reg_ids.issubset(selected_reg_ids):
+            messages.error(request, 'Select both the current and target devotee before saving a journey move.')
             return redirect(request.path)
 
         # ------------------ Preload all possible objects ------------------
@@ -140,6 +167,31 @@ def bulk_edit_view(request, yatra_id):
         with transaction.atomic():
             from .ticket_admin_views import _managed_impact, _managed_removal_state
             Yatra.objects.select_for_update().get(pk=yatra.pk)
+            move_allocations = {}
+            if journey_moves:
+                move_journey_ids = {item['journey_id'] for item in journey_moves}
+                move_source_ids = {item['source_registration'] for item in journey_moves}
+                locked_moves = list(
+                    RegistrationJourney.objects.select_for_update().filter(
+                        registration_id__in=move_source_ids,
+                        journey_id__in=move_journey_ids,
+                        registration__yatra=yatra,
+                    )
+                )
+                move_allocations = {
+                    (allocation.registration_id, allocation.journey_id): allocation
+                    for allocation in locked_moves
+                }
+                for item in journey_moves:
+                    source_key = (item['source_registration'], item['journey_id'])
+                    target_exists = RegistrationJourney.objects.filter(
+                        registration_id=item['target_registration'],
+                        journey_id=item['journey_id'],
+                        registration__yatra=yatra,
+                    ).exists()
+                    if source_key not in move_allocations or target_exists:
+                        messages.error(request, 'A journey move is no longer valid. Refresh the page and try again.')
+                        return redirect(request.path)
             managed_objects = []
             for deletion, (kind, object_id) in zip(deleted_managed, managed_keys):
                 obj = managed_models[kind].objects.select_for_update().filter(yatra=yatra, pk=object_id).first()
@@ -190,6 +242,7 @@ def bulk_edit_view(request, yatra_id):
                     if actual_registration != previous_registration or (previous_registration and previous_registration != new_registration and previous_registration not in selected_reg_ids):
                         messages.error(request, 'A ticket assignment changed. Refresh and review it again before saving.')
                         return redirect(request.path)
+
             # Only detach passengers belonging to selected registrations in
             # this Yatra. The shared PNR and its other passengers remain.
             RailwayPNRPassenger.objects.filter(
@@ -351,6 +404,15 @@ def bulk_edit_view(request, yatra_id):
 
                 if changed:
                     updated += 1
+
+            # Move the existing allocation after ordinary row processing so
+            # the source allocation is not deleted and the target row cannot
+            # accidentally remove it for lacking a posted keep field.
+            for item in journey_moves:
+                allocation = move_allocations[(item['source_registration'], item['journey_id'])]
+                allocation.registration_id = item['target_registration']
+                allocation.save(update_fields=['registration'])
+                updated += 1
 
             # ------------------ RAILWAY PNRs ------------------
             # A logical YatraJourney may contain several ticket PNRs when
