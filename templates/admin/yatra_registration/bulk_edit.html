@@ -1045,7 +1045,7 @@ document.addEventListener('click', e => {
     }));
     return;
   }
-  if (e.target.classList.contains('ticket-segment-remove')) {
+  if (e.target.closest('.ticket-segment-remove')) {
     const segment = e.target.closest('.ticket-assignment');
     const box = segment.closest('.entry-box');
     const row = segment.closest('.data-row');
@@ -1079,7 +1079,7 @@ document.addEventListener('click', e => {
     window.finishSavedTicketRemoval?.();
     return;
   }
-  if (e.target.classList.contains('remove-btn')) {
+  if (e.target.closest('.remove-btn')) {
     const row = e.target.closest('.data-row');
     const box = e.target.closest('.entry-box');
     if (box?.classList.contains('pending-journey-move')) {
@@ -2436,7 +2436,12 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
         if (groupId !== '__unlinked__') {
           grid.classList.add('is-linked');
           grid.querySelector('[data-ticket-stat="unlinked"]').parentElement.hidden = true;
-        } else grid.querySelectorAll('.ticket-stat-filter').forEach(button => { button.hidden = true; });
+        } else {
+          grid.querySelectorAll('.ticket-stat').forEach(stat => {
+            stat.hidden = !stat.querySelector('[data-ticket-stat="tickets"]');
+          });
+          grid.querySelectorAll('.ticket-stat-filter').forEach(button => { button.hidden = true; });
+        }
         grid.querySelectorAll('[data-ticket-stat]').forEach(node => { node.textContent = stats[node.dataset.ticketStat]; });
         grid.querySelector('[data-status-stat="unknown"]').hidden = !stats.unknown;
         group.append(heading, grid); container.appendChild(group);
