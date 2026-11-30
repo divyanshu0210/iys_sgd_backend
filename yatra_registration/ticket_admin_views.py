@@ -75,13 +75,16 @@ def _suggest_registrations(tickets, choices, names):
         ticket['registrations'] = choices
 
 
-def _apply_saved_passenger_assignments(entry, ticket):
+def _apply_saved_passenger_assignments(entry, ticket, saved_by_ticket=None):
     if not entry.journey_id:
         return
-    saved = RailwayPNRPassenger.objects.filter(
-        pnr_record__journey_id=entry.journey_id, pnr_record__pnr=entry.pnr,
-        registration_journey__isnull=False,
-    ).select_related('registration_journey')
+    if saved_by_ticket is None:
+        saved = RailwayPNRPassenger.objects.filter(
+            pnr_record__journey_id=entry.journey_id, pnr_record__pnr=entry.pnr,
+            registration_journey__isnull=False,
+        ).select_related('registration_journey')
+    else:
+        saved = saved_by_ticket.get((entry.journey_id, entry.pnr), [])
     by_serial = {row.serial_number: row for row in saved}
     for passenger in ticket['passengers']:
         actual = by_serial.get(passenger.get('serial_number'))
@@ -304,7 +307,7 @@ def list_saved_tickets(request, yatra_id):
     for (journey_id, _), statuses in registration_statuses.items():
         if statuses == {'confirmed'}:
             fully_confirmed[journey_id] = fully_confirmed.get(journey_id, 0) + 1
-        elif 'confirmed' in statuses and statuses.intersection({'rac', 'waiting'}):
+        elif statuses:
             partially_confirmed[journey_id] = partially_confirmed.get(journey_id, 0) + 1
     choices, _ = _registration_choices(yatra)
     choices_by_id = {choice['id']: choice for choice in choices}
@@ -445,14 +448,29 @@ def open_saved_tickets(request, yatra_id):
         tickets.append(ticket)
     choices, names = _registration_choices(yatra)
     _suggest_registrations(tickets, choices, names)
+    saved_by_ticket = {}
+    journey_ids = {entry.journey_id for entry in entries if entry.journey_id}
+    ticket_pnrs = {entry.pnr for entry in entries if entry.journey_id}
+    if journey_ids and ticket_pnrs:
+        saved_rows = RailwayPNRPassenger.objects.filter(
+            pnr_record__journey_id__in=journey_ids,
+            pnr_record__pnr__in=ticket_pnrs,
+            registration_journey__isnull=False,
+        ).select_related('pnr_record', 'registration_journey')
+        for row in saved_rows:
+            saved_by_ticket.setdefault((row.pnr_record.journey_id, row.pnr_record.pnr), []).append(row)
+    route_cache = {}
     for entry, ticket in zip(entries, tickets):
-        _apply_saved_passenger_assignments(entry, ticket)
+        _apply_saved_passenger_assignments(entry, ticket, saved_by_ticket)
         route = None
         if entry.journey_id and entry.journey and entry.journey.train_number:
-            try:
-                route = get_train_info(entry.journey.train_number).get('data', {}).get('route', [])
-            except RailKitError:
-                pass
+            train_number = entry.journey.train_number
+            if train_number not in route_cache:
+                try:
+                    route_cache[train_number] = get_train_info(train_number).get('data', {}).get('route', [])
+                except RailKitError:
+                    route_cache[train_number] = None
+            route = route_cache[train_number]
         ticket['journey_warnings'] = (
             _ticket_journey_warnings(entry.journey, entry.ticket_data, route)
             if entry.journey_id else []

@@ -23,6 +23,11 @@ from .models import (
 )
 
 
+def _station_code(value):
+    match = re.search(r'\(([A-Z0-9]{2,6})\)\s*$', str(value or ''), re.I)
+    return match.group(1).upper() if match else ''
+
+
 @staff_member_required
 def bulk_edit_view(request, yatra_id):
     yatra = get_object_or_404(Yatra, id=yatra_id)
@@ -159,7 +164,7 @@ def bulk_edit_view(request, yatra_id):
                 if not entry or str(entry.journey_id or '') != str(deletion.get('journey_id') or '') or entry.pnr != deletion.get('pnr'):
                     messages.error(request, 'A ticket changed or was removed. Refresh and review your changes before saving.')
                     return redirect(request.path)
-                rows = RailwayPNRPassenger.objects.select_for_update().filter(
+                rows = RailwayPNRPassenger.objects.select_for_update(of=('self',)).filter(
                     pnr_record__journey_id=entry.journey_id, pnr_record__pnr=entry.pnr,
                     registration_journey__journey_id=entry.journey_id,
                     registration_journey__registration__yatra=yatra,
@@ -177,7 +182,7 @@ def bulk_edit_view(request, yatra_id):
                     if not new_registration and not passenger.get('explicit_unassign'):
                         continue
                     previous_registration = str(passenger.get('assigned_registration') or '')
-                    existing = RailwayPNRPassenger.objects.select_for_update().filter(
+                    existing = RailwayPNRPassenger.objects.select_for_update(of=('self',)).filter(
                         pnr_record__journey_id=ticket.get('journey_id'), pnr_record__pnr=ticket.get('pnr'),
                         serial_number=passenger.get('serial_number'),
                     ).select_related('registration_journey').first()
@@ -437,6 +442,53 @@ def bulk_edit_view(request, yatra_id):
         messages.success(request, f"Saved changes: {updated} devotee(s) updated, {len(deleted_tickets)} ticket(s) and {len(deleted_managed)} managed item(s) removed.")
         return redirect(f'{request.path}?saved=1')
 
+    # Assigned PNR cards follow the boarding-station order in the full train
+    # route. This is intentionally separate from sidebar ticket-pool sorting.
+    ticket_route_orders = {}
+    ticket_stat_filters = {}
+    for reg in registrations:
+        for allocation in reg.journey_allocations.all():
+            journey_filters = ticket_stat_filters.setdefault(str(allocation.journey_id), {
+                'name_mismatch': {'registration_ids': [], 'passenger_ids': []},
+                'not_fully_confirmed': {'registration_ids': [], 'passenger_ids': []},
+                'rac': {'registration_ids': [], 'passenger_ids': []},
+                'waiting': {'registration_ids': [], 'passenger_ids': []},
+            })
+            journey_statuses = set()
+            for passenger in allocation.railway_pnr_passengers.all():
+                raw_response = passenger.pnr_record.raw_response or {}
+                if not isinstance(raw_response, dict):
+                    raw_response = {}
+                route = raw_response.get('route_stations') or raw_response.get('route') or []
+                if not isinstance(route, list):
+                    route = []
+                route = [stop for stop in route if isinstance(stop, dict)]
+                positions = {
+                    str(stop.get('code') or stop.get('stnCode') or '').upper(): index
+                    for index, stop in enumerate(route)
+                    if stop.get('code') or stop.get('stnCode')
+                }
+                ticket_route_orders[str(passenger.id)] = positions.get(
+                    _station_code(passenger.pnr_record.from_location),
+                    999999,
+                )
+                status = (passenger.current_status or passenger.current_details or '').upper()
+                category = 'rac' if 'RAC' in status else 'waiting' if 'WAIT' in status or 'WL' in status else 'confirmed' if 'CNF' in status or 'CONF' in status else 'unknown'
+                journey_statuses.add(category)
+                if category in ('rac', 'waiting'):
+                    journey_filters[category]['registration_ids'].append(str(reg.id))
+                    journey_filters[category]['passenger_ids'].append(str(passenger.id))
+                registered_name = re.sub(r'\s+', ' ', reg.registered_for.full_name() or '').strip().casefold()
+                ticket_name = re.sub(r'\s+', ' ', passenger.ticket_name or '').strip().casefold()
+                if registered_name and ticket_name and registered_name != ticket_name:
+                    journey_filters['name_mismatch']['registration_ids'].append(str(reg.id))
+                    journey_filters['name_mismatch']['passenger_ids'].append(str(passenger.id))
+            if journey_statuses and journey_statuses != {'confirmed'}:
+                journey_filters['not_fully_confirmed']['registration_ids'].append(str(reg.id))
+            for filter_data in journey_filters.values():
+                for key in filter_data:
+                    filter_data[key] = sorted(set(filter_data[key]))
+
     # GET request — show form
     context = {
         'title': f"Bulk Edit — {yatra.title} ({registrations.count()} devotees)",
@@ -446,6 +498,8 @@ def bulk_edit_view(request, yatra_id):
         'journeys': YatraJourney.objects.filter(yatra=yatra),
         'custom_fields': yatra.custom_fields.all().prefetch_related('values'),
         'custom_field_assignments': custom_field_assignments,
+        'ticket_route_orders': ticket_route_orders,
+        'ticket_stat_filters': ticket_stat_filters,
         'opts': YatraRegistration._meta,
     }
 
