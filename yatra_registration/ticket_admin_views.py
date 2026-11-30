@@ -41,6 +41,11 @@ def _normalize_name(value):
     return re.sub(r'\s+', ' ', (value or '').strip()).casefold()
 
 
+def _station_code(value):
+    match = re.search(r'\(([A-Z0-9]{2,6})\)\s*$', str(value or ''), re.I)
+    return match.group(1).upper() if match else ''
+
+
 def _passenger_status_category(status):
     status = re.sub(r'\s+', '', str(status or '').upper())
     if re.match(r'^(?:CNF|CONFIRMED)(?:\b|/|\d)', status):
@@ -232,6 +237,7 @@ def list_saved_tickets(request, yatra_id):
     registration_assignments = {}
     name_mismatches = {}
     assigned_status_rows = []
+    registration_ticket_segments = {}
     for row in RailwayPNRPassenger.objects.filter(
         pnr_record__journey__yatra=yatra,
     ).select_related('pnr_record__journey__yatra', 'registration_journey__registration__registered_for'):
@@ -250,6 +256,7 @@ def list_saved_tickets(request, yatra_id):
         if _normalize_name(row.ticket_name) != _normalize_name(registration_name):
             name_mismatches.setdefault((pnr_record.pnr, pnr_record.journey_id), set()).add(str(row.serial_number))
         assigned_status_rows.append((str(pnr_record.journey_id), str(registration.id), pnr_record.pnr, str(row.serial_number), row.current_status or row.current_details))
+        registration_ticket_segments.setdefault((str(pnr_record.journey_id), str(registration.id)), []).append((pnr_record.pnr, pnr_record.from_location, pnr_record.to_location))
         journeys = registration_assignments.setdefault(str(registration.id), {})
         journey = journeys.setdefault(str(pnr_record.journey_id), {
             'label': str(pnr_record.journey), 'pnrs': set(),
@@ -263,6 +270,63 @@ def list_saved_tickets(request, yatra_id):
             journey_routes[journey.pk] = get_train_info(journey.train_number).get('data', {}).get('route', [])
         except RailKitError:
             journey_routes[journey.pk] = None
+    partial_route_coverage = {}
+    route_coverage_gaps = {}
+    journeys_by_id = {str(entry.journey_id): entry.journey for entry in entries if entry.journey_id and entry.journey}
+    for (journey_id, registration_id), segments in registration_ticket_segments.items():
+        journey = journeys_by_id.get(journey_id)
+        route = journey_routes.get(journey.pk) if journey else None
+        if not journey or not route:
+            continue
+        positions = {
+            str(stop.get('stnCode') or stop.get('code') or '').upper(): index
+            for index, stop in enumerate(route)
+            if stop.get('stnCode') or stop.get('code')
+        }
+        journey_start = positions.get(_station_code(journey.from_location))
+        journey_end_code = _station_code(journey.to_location)
+        journey_end = positions.get(journey_end_code)
+        if journey_start is None or journey_end is None or journey_start >= journey_end:
+            continue
+        intervals = []
+        for pnr, from_location, to_location in segments:
+            start = positions.get(_station_code(from_location))
+            end = positions.get(_station_code(to_location))
+            if start is not None and end is not None and start < end and end > journey_start and start < journey_end:
+                intervals.append((max(start, journey_start), min(end, journey_end), pnr))
+        # An earlier boarding ticket may cover the journey origin (for example
+        # LNL -> VSKP covers PUNE -> VSKP), but a later-only ticket must not
+        # silently hide the uncovered journey-origin segment.
+        coverage_start = journey_start
+        def station_label(index):
+            stop = route[index] if 0 <= index < len(route) else {}
+            return str(stop.get('stnName') or stop.get('name') or stop.get('stnCode') or stop.get('code') or '').strip()
+
+        cursor = coverage_start
+        gaps = []
+        previous_pnr = None
+        for start, end, pnr in sorted(intervals):
+            if start > cursor:
+                gaps.append({
+                    'label': f'{station_label(cursor)} → {station_label(start)}',
+                    'after_pnr': previous_pnr,
+                    'before_pnr': pnr,
+                })
+            previous_cursor = cursor
+            cursor = max(cursor, end)
+            if end > previous_cursor:
+                previous_pnr = pnr
+            if cursor >= journey_end:
+                break
+        if cursor < journey_end:
+            gaps.append({
+                'label': f'{station_label(cursor)} → {station_label(journey_end)}',
+                'after_pnr': previous_pnr,
+                'before_pnr': None,
+            })
+        if gaps:
+            partial_route_coverage.setdefault(journey_id, set()).add(registration_id)
+            route_coverage_gaps.setdefault(journey_id, {})[registration_id] = gaps
     for entry in entries:
         passengers = entry.ticket_data.get('passengers', [])
         matched = assigned.get((entry.pnr, entry.journey_id), {})
@@ -361,7 +425,16 @@ def list_saved_tickets(request, yatra_id):
         journeys = registration_assignments.get(choice['id'], {})
         registrations.append({
             **choice,
-            'journeys': [{'label': journey['label'], 'pnrs': sorted(journey['pnrs'])} for journey in journeys.values()],
+            'journeys': [
+                {
+                    'id': journey_id,
+                    'label': journey['label'],
+                    'pnrs': sorted(journey['pnrs']),
+                    'partial_ticket_coverage': choice['id'] in partial_route_coverage.get(journey_id, set()),
+                    'route_coverage_gaps': route_coverage_gaps.get(journey_id, {}).get(choice['id'], []),
+                }
+                for journey_id, journey in journeys.items()
+            ],
             'allocated_journeys': allocated_journeys.get(choice['id'], []),
             'accommodations': allocated_accommodations.get(choice['id'], []),
         })
@@ -372,6 +445,7 @@ def list_saved_tickets(request, yatra_id):
         'custom_field_coverage': list(custom_field_groups.values()),
         'partially_confirmed': partially_confirmed,
         'fully_confirmed': fully_confirmed,
+        'partial_route_coverage': {journey_id: sorted(registration_ids) for journey_id, registration_ids in partial_route_coverage.items()},
     })
 
 
