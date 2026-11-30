@@ -2,6 +2,7 @@
 
 from typing import Any
 import re
+from datetime import timedelta
 
 import requests
 from django.conf import settings
@@ -10,6 +11,7 @@ from django.utils import timezone
 
 
 DEFAULT_RAILKIT_API_BASE_URL = "https://api.railkit.in"
+PNR_REFRESH_COOLDOWN = timedelta(minutes=15)
 
 class RailKitError(Exception):
     """Base exception for RailKit integration failures."""
@@ -146,34 +148,36 @@ def refresh_pnr_record(pnr_record):
     Ticket names and registration mappings are intentionally preserved because
     RailKit identifies passengers by serial number rather than by name.
     """
+    # Reserve the refresh window before calling RailKit. This is committed
+    # separately so an upstream failure cannot cause every page request to
+    # retry the same PNR immediately.
     with transaction.atomic():
         from yatra_registration.models import RailwayPNR, RailwayPNRPassenger
 
         pnr_record = RailwayPNR.objects.select_for_update().get(pk=pnr_record.pk)
         if pnr_record.status_locked:
             return pnr_record
+        now = timezone.now()
+        if (
+            pnr_record.last_checked_at
+            and now - pnr_record.last_checked_at < PNR_REFRESH_COOLDOWN
+        ):
+            return pnr_record
+        pnr_record.last_checked_at = now
+        pnr_record.save(update_fields=["last_checked_at", "updated_at"])
 
-        payload = check_pnr_status(pnr_record.pnr)
+    payload = check_pnr_status(pnr_record.pnr)
+
+    with transaction.atomic():
+        from yatra_registration.models import RailwayPNR, RailwayPNRPassenger
+
+        pnr_record = RailwayPNR.objects.select_for_update().get(pk=pnr_record.pk)
+        if pnr_record.status_locked:
+            return pnr_record
         data = payload.get("data", {})
-        journey = data.get("journey") or {}
-        chart = data.get("chart") or {}
-        train = data.get("train") or {}
-        source = journey.get("source") or {}
-        destination = journey.get("destination") or {}
-
-        pnr_record.train_number = str(train.get("number") or pnr_record.train_number or "")
-        pnr_record.train_name = str(train.get("name") or pnr_record.train_name or "")
-        pnr_record.from_location = str(source.get("name") or pnr_record.from_location or "")
-        pnr_record.to_location = str(destination.get("name") or pnr_record.to_location or "")
-        pnr_record.class_code = str(journey.get("class") or pnr_record.class_code or "")
-        pnr_record.quota = str(journey.get("quota") or pnr_record.quota or "")
-        pnr_record.chart_status = str(chart.get("status") or "")
-        pnr_record.raw_response = payload
         pnr_record.last_checked_at = timezone.now()
         pnr_record.status_locked = False
         pnr_record.save(update_fields=[
-            "train_number", "train_name", "from_location", "to_location",
-            "class_code", "quota", "chart_status", "raw_response",
             "last_checked_at", "status_locked", "updated_at",
         ])
 

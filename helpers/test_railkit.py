@@ -2,6 +2,7 @@ from unittest.mock import Mock, patch
 
 import requests
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 from .railkit import (
     RailKitAPIError,
@@ -216,3 +217,12 @@ class RailKitPNRRefreshTests(TestCase):
 
         check.assert_called_once_with("1234567890")
         self.assertFalse(RailwayPNR.objects.get(pk=self.pnr.pk).status_locked)
+
+    @patch("helpers.railkit.check_pnr_status")
+    def test_recent_check_is_within_cooldown_and_skips_api(self, check):
+        self.pnr.last_checked_at = timezone.now()
+        self.pnr.save(update_fields=["last_checked_at"])
+
+        refresh_pnr_record(self.pnr)
+
+        check.assert_not_called()

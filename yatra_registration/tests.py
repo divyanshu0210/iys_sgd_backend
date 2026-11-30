@@ -9,6 +9,21 @@ from userProfile.models import Bace, Profile
 from yatra.models import RegistrationPhase, RegistrationPolicy, Yatra, YatraInstallment
 from yatra_registration.models import YatraEligibility, YatraRegistration, YatraRegistrationInstallment
 from yatra_registration.notifications import notify_yatra_approval_update
+from yatra_registration.views import _user_pnr_needs_refresh
+
+
+class UserPNRRefreshGateTests(SimpleTestCase):
+    def test_confirmed_user_passengers_do_not_request_refresh(self):
+        self.assertFalse(_user_pnr_needs_refresh([
+            SimpleNamespace(current_status="CNF/S1/1", current_details="CNF/S1/1"),
+            SimpleNamespace(current_status="CONFIRMED", current_details=""),
+        ]))
+
+    def test_non_confirmed_or_missing_user_passengers_request_refresh(self):
+        self.assertTrue(_user_pnr_needs_refresh([
+            SimpleNamespace(current_status="RAC", current_details="RAC/1"),
+        ]))
+        self.assertTrue(_user_pnr_needs_refresh([]))
 
 
 class RegistrationPhaseAlignmentTests(TestCase):

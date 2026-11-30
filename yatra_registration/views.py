@@ -32,7 +32,7 @@ from uuid import UUID
 from .payment_rules import payment_block_reason
 from django.contrib.admin.views.decorators import staff_member_required
 from django.utils.decorators import method_decorator
-from helpers.railkit import RailKitError, refresh_pnr_record
+from helpers.railkit import PNR_REFRESH_COOLDOWN, RailKitError, refresh_pnr_record
 
 
 def _ticket_boarding_route_order(passenger):
@@ -50,6 +50,129 @@ def _ticket_boarding_route_order(passenger):
     }
     match = re.search(r'\(([A-Z0-9]{2,6})\)\s*$', passenger.pnr_record.from_location or '', re.I)
     return positions.get(match.group(1).upper(), 10**6) if match else 10**6
+
+
+def _passenger_status_is_confirmed(passenger):
+    return bool(re.search(
+        r'\b(?:CNF|CONFIRMED)\b',
+        f'{passenger.current_status or ""} {passenger.current_details or ""}',
+        re.IGNORECASE,
+    ))
+
+
+def _user_pnr_needs_refresh(passengers):
+    return not passengers or any(
+        not _passenger_status_is_confirmed(passenger)
+        for passenger in passengers
+    )
+
+
+def _travel_journey_payload(registration, request):
+    """Build the journey portion used by the travel-info modal from fresh DB rows."""
+    allocations = registration.journey_allocations.prefetch_related(
+        "railway_pnr_passengers__pnr_record",
+    ).all()
+    return [
+        {
+            "journey": JourneySerializer(
+                allocation.journey,
+                context={"request": request},
+            ).data,
+            "vehicle_number": allocation.vehicle_number,
+            "seat_number": allocation.seat_number,
+            "ticket_segments": [
+                {
+                    "pnr": passenger.pnr_record.pnr,
+                    "train_number": passenger.pnr_record.train_number,
+                    "train_name": passenger.pnr_record.train_name,
+                    "from_location": passenger.pnr_record.from_location,
+                    "to_location": passenger.pnr_record.to_location,
+                    "serial_number": passenger.serial_number,
+                    "ticket_name": passenger.ticket_name,
+                    "status": passenger.current_status or passenger.current_details or passenger.booking_status,
+                    "details": passenger.current_details or passenger.current_status or passenger.booking_details,
+                    "coach": passenger.coach,
+                    "berth_number": passenger.berth_number,
+                    "berth_code": passenger.berth_code,
+                    "pnr_last_checked_at": (
+                        passenger.pnr_record.last_checked_at.isoformat()
+                        if passenger.pnr_record.last_checked_at else None
+                    ),
+                    "pnr_status_locked": passenger.pnr_record.status_locked,
+                    "pnr_refresh_cooldown_seconds": int(PNR_REFRESH_COOLDOWN.total_seconds()),
+                }
+                for passenger in sorted(
+                    allocation.railway_pnr_passengers.all(),
+                    key=_ticket_boarding_route_order,
+                )
+            ],
+        }
+        for allocation in allocations
+    ]
+
+
+class RefreshTravelInfoView(APIView):
+    """Refresh only one profile's unlocked/non-confirmed travel PNRs."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, yatra_id):
+        profile_id = request.data.get("profile_id")
+        if not profile_id:
+            return Response({"error": "profile_id is required"}, status=400)
+
+        yatra = get_object_or_404(Yatra, pk=yatra_id)
+        requester = request.user.profile
+        target = get_object_or_404(Profile, pk=profile_id)
+        if (
+            not request.user.is_staff
+            and target.pk != requester.pk
+            and not can_access_profile(requester, target)
+        ):
+            return Response({"error": "You do not have access to this profile."}, status=403)
+
+        registration = get_object_or_404(
+            YatraRegistration.objects.filter(
+                yatra=yatra,
+                registered_for=target,
+            ).prefetch_related(
+                "journey_allocations__railway_pnr_passengers__pnr_record",
+            )
+        )
+
+        passengers_by_pnr = {}
+        for allocation in registration.journey_allocations.all():
+            for passenger in allocation.railway_pnr_passengers.all():
+                passengers_by_pnr.setdefault(passenger.pnr_record_id, []).append(passenger)
+
+        refreshed = []
+        skipped = []
+        errors = []
+        pnr_records = {
+            passenger.pnr_record_id: passenger.pnr_record
+            for passengers in passengers_by_pnr.values()
+            for passenger in passengers
+        }
+        for pnr_id, pnr_record in pnr_records.items():
+            if not _user_pnr_needs_refresh(passengers_by_pnr.get(pnr_id, [])):
+                skipped.append(pnr_record.pnr)
+                continue
+            try:
+                before = pnr_record.last_checked_at
+                refreshed_record = refresh_pnr_record(pnr_record)
+                if refreshed_record.last_checked_at != before:
+                    refreshed.append(pnr_record.pnr)
+                else:
+                    skipped.append(pnr_record.pnr)
+            except RailKitError as exc:
+                errors.append({"pnr": pnr_record.pnr, "message": str(exc)})
+
+        return Response({
+            "refreshed_pnrs": refreshed,
+            "skipped_pnrs": skipped,
+            "errors": errors,
+            "journey": _travel_journey_payload(registration, request),
+        })
 
 
 def active_registration_phase(yatra, on_date=None):
@@ -577,17 +700,13 @@ class YatraRegistrationView(APIView):
                     )
                 )
 
-                pnr_records = RailwayPNR.objects.filter(
-                    journey__yatra=yatra,
-                    passengers__registration_journey__registration__registered_for_id=user_profile.id,
-                ).distinct()
-                for pnr_record in pnr_records:
-                    try:
-                        refresh_pnr_record(pnr_record)
-                    except RailKitError:
-                        # The last saved status remains available when RailKit
-                        # is unavailable or returns an invalid response.
-                        continue
+                # Registration loading is intentionally DB-only. Railway PNR
+                # refreshes happen only when the user opens Travel Info.
+                for registration in registrations:
+                    for allocation in registration.journey_allocations.all():
+                        allocation._ticket_passengers_for_response = list(
+                            allocation.railway_pnr_passengers.all()
+                        )
 
                 registration_map = {r.registered_for_id: r for r in registrations}
                 legacy_installments = installments_for_phase(yatra)
@@ -713,9 +832,15 @@ class YatraRegistrationView(APIView):
                                             "coach": passenger.coach,
                                             "berth_number": passenger.berth_number,
                                             "berth_code": passenger.berth_code,
+                                            "pnr_last_checked_at": (
+                                                passenger.pnr_record.last_checked_at.isoformat()
+                                                if passenger.pnr_record.last_checked_at else None
+                                            ),
+                                            "pnr_status_locked": passenger.pnr_record.status_locked,
+                                            "pnr_refresh_cooldown_seconds": int(PNR_REFRESH_COOLDOWN.total_seconds()),
                                         }
                                         for passenger in sorted(
-                                            j.railway_pnr_passengers.select_related('pnr_record').all(),
+                                            getattr(j, '_ticket_passengers_for_response', []),
                                             key=_ticket_boarding_route_order,
                                         )
                                     ],
