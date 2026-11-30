@@ -28,6 +28,22 @@ def _station_code(value):
     return match.group(1).upper() if match else ''
 
 
+def _ticket_is_fully_confirmed(passengers):
+    """Return whether an uploaded PNR has a confirmed status for every row."""
+    passengers = passengers or []
+    return bool(passengers) and all(
+        re.search(
+            r'\b(?:CNF|CONFIRMED)\b',
+            ' '.join(
+                str(passenger.get(field) or '')
+                for field in ('status', 'current_status', 'current_details', 'booking_status')
+            ),
+            re.IGNORECASE,
+        )
+        for passenger in passengers
+    )
+
+
 @staff_member_required
 def bulk_edit_view(request, yatra_id):
     yatra = get_object_or_404(Yatra, id=yatra_id)
@@ -433,21 +449,11 @@ def bulk_edit_view(request, yatra_id):
                     for item in ticket.get('passengers', [])
                     if item.get('registration')
                 }
-                pnr_record, _ = RailwayPNR.objects.update_or_create(
-                    journey=journey,
-                    pnr=pnr,
-                    defaults={
-                        'train_number': str(ticket.get('train_number') or ''),
-                        'train_name': str(ticket.get('train_name') or ''),
-                        'from_location': str(ticket.get('from_location') or ''),
-                        'to_location': str(ticket.get('to_location') or ''),
-                        'journey_date': ticket.get('journey_date') or None,
-                        'class_code': str(ticket.get('class_code') or ''),
-                        'quota': str(ticket.get('quota') or ''),
-                        'chart_status': str(ticket.get('chart_status') or ''),
-                        'raw_response': ticket,
-                    },
-                )
+                pnr_record = RailwayPNR.objects.filter(
+                    journey=journey, pnr=pnr,
+                ).first()
+                if pnr_record is None:
+                    raise ValueError('The ticket railway records are missing. Read the ticket again before saving.')
                 for passenger in ticket.get('passengers', []):
                     serial = int(passenger.get('serial_number'))
                     assignment = assignments.get(str(serial))
@@ -462,17 +468,12 @@ def bulk_edit_view(request, yatra_id):
                         ).first()
                         if registration_journey is None:
                             raise ValueError('Ticket assignment has no selected journey allocation.')
-                    defaults = {
-                        'ticket_name': str(passenger.get('name') or ''),
-                        'booking_status': str(passenger.get('booking_status') or ''),
-                        'booking_details': str(passenger.get('booking_details') or ''),
-                        'current_status': str(passenger.get('status') or ''),
-                        'current_details': str(passenger.get('current_details') or passenger.get('status') or ''),
-                        'coach': str(passenger.get('coach') or ''),
-                        'berth_number': str(passenger.get('berth_number') or ''),
-                        'berth_code': str(passenger.get('berth_code') or ''),
-                        'raw_data': passenger,
-                    }
+                    existing_passenger = RailwayPNRPassenger.objects.filter(
+                        pnr_record=pnr_record, serial_number=serial,
+                    ).first()
+                    if existing_passenger is None:
+                        raise ValueError('The ticket passenger records are missing. Read the ticket again before saving.')
+                    defaults = {}
                     # An unmatched row in a later import must not silently
                     # erase a previously confirmed passenger mapping.
                     if registration_journey:

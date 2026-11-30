@@ -146,17 +146,21 @@ def refresh_pnr_record(pnr_record):
     Ticket names and registration mappings are intentionally preserved because
     RailKit identifies passengers by serial number rather than by name.
     """
-    from yatra_registration.models import RailwayPNRPassenger
-
-    payload = check_pnr_status(pnr_record.pnr)
-    data = payload.get("data", {})
-    journey = data.get("journey") or {}
-    chart = data.get("chart") or {}
-    train = data.get("train") or {}
-    source = journey.get("source") or {}
-    destination = journey.get("destination") or {}
-
     with transaction.atomic():
+        from yatra_registration.models import RailwayPNR, RailwayPNRPassenger
+
+        pnr_record = RailwayPNR.objects.select_for_update().get(pk=pnr_record.pk)
+        if pnr_record.status_locked:
+            return pnr_record
+
+        payload = check_pnr_status(pnr_record.pnr)
+        data = payload.get("data", {})
+        journey = data.get("journey") or {}
+        chart = data.get("chart") or {}
+        train = data.get("train") or {}
+        source = journey.get("source") or {}
+        destination = journey.get("destination") or {}
+
         pnr_record.train_number = str(train.get("number") or pnr_record.train_number or "")
         pnr_record.train_name = str(train.get("name") or pnr_record.train_name or "")
         pnr_record.from_location = str(source.get("name") or pnr_record.from_location or "")
@@ -166,9 +170,15 @@ def refresh_pnr_record(pnr_record):
         pnr_record.chart_status = str(chart.get("status") or "")
         pnr_record.raw_response = payload
         pnr_record.last_checked_at = timezone.now()
-        pnr_record.save()
+        pnr_record.status_locked = False
+        pnr_record.save(update_fields=[
+            "train_number", "train_name", "from_location", "to_location",
+            "class_code", "quota", "chart_status", "raw_response",
+            "last_checked_at", "status_locked", "updated_at",
+        ])
 
-        for fallback_serial, passenger in enumerate(data.get("passengers") or [], 1):
+        api_passengers = data.get("passengers") or []
+        for fallback_serial, passenger in enumerate(api_passengers, 1):
             serial_text = str(passenger.get("serialNumber") or "")
             serial_match = re.search(r"\d+", serial_text)
             serial = int(serial_match.group()) if serial_match else fallback_serial
@@ -194,4 +204,27 @@ def refresh_pnr_record(pnr_record):
                 "booking_status", "booking_details", "current_status", "current_details",
                 "coach", "berth_number", "berth_code", "raw_data",
             ])
+        stored_passengers = list(
+            RailwayPNRPassenger.objects.filter(pnr_record=pnr_record)
+        )
+        stored_serials = {passenger.serial_number for passenger in stored_passengers}
+        refreshed_serials = {
+            int(re.search(r"\d+", str(p.get("serialNumber") or "")).group())
+            if re.search(r"\d+", str(p.get("serialNumber") or ""))
+            else index
+            for index, p in enumerate(api_passengers, 1)
+        }
+        pnr_record.status_locked = bool(
+            api_passengers
+            and refreshed_serials == stored_serials
+            and all(
+                re.search(
+                    r"\b(?:CNF|CONFIRMED)\b",
+                    f"{passenger.current_status} {passenger.current_details}",
+                    re.IGNORECASE,
+                )
+                for passenger in stored_passengers
+            )
+        )
+        pnr_record.save(update_fields=["status_locked", "updated_at"])
     return pnr_record

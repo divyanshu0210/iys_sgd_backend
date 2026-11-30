@@ -23,7 +23,7 @@ from yatra_registration.notifications import (
 )
 from .models import YatraRegistration
 from django.db.models import (
-    F, Value, CharField, OuterRef, Exists, Q
+    F, Value, CharField, OuterRef, Exists, Q, Prefetch
 )
 from django.db.models.functions import Concat, Lower
 from django.utils import timezone
@@ -32,6 +32,7 @@ from uuid import UUID
 from .payment_rules import payment_block_reason
 from django.contrib.admin.views.decorators import staff_member_required
 from django.utils.decorators import method_decorator
+from helpers.railkit import RailKitError, refresh_pnr_record
 
 
 def _ticket_boarding_route_order(passenger):
@@ -569,8 +570,24 @@ class YatraRegistrationView(APIView):
                         'accommodation_allocations__accommodation',
                         'journey_allocations__journey',
                         'custom_values__custom_field_value__custom_field',
+                        Prefetch(
+                            'journey_allocations__railway_pnr_passengers',
+                            queryset=RailwayPNRPassenger.objects.select_related('pnr_record'),
+                        ),
                     )
                 )
+
+                pnr_records = RailwayPNR.objects.filter(
+                    journey__yatra=yatra,
+                    passengers__registration_journey__registration__registered_for_id=user_profile.id,
+                ).distinct()
+                for pnr_record in pnr_records:
+                    try:
+                        refresh_pnr_record(pnr_record)
+                    except RailKitError:
+                        # The last saved status remains available when RailKit
+                        # is unavailable or returns an invalid response.
+                        continue
 
                 registration_map = {r.registered_for_id: r for r in registrations}
                 legacy_installments = installments_for_phase(yatra)

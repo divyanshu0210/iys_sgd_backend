@@ -273,6 +273,7 @@ class RailwayPNR(models.Model):
     chart_status = models.CharField(max_length=100, blank=True)
     raw_response = models.JSONField(default=dict, blank=True)
     last_checked_at = models.DateTimeField(null=True, blank=True)
+    status_locked = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

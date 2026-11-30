@@ -124,7 +124,7 @@
   .ticket-stat:nth-child(n+5) { grid-column:span 4; }
   .ticket-stat[data-assignment-stat] { grid-column:span 3; }
   .ticket-stats-grid.is-linked .ticket-stat[data-assignment-stat] { grid-column:span 3; }
-  .ticket-stats-grid.is-linked .ticket-stat:nth-child(-n+3) { grid-column:span 4; }
+  .ticket-stats-grid.is-linked .ticket-stat:nth-child(-n+4) { grid-column:span 3; }
   .ticket-stat { display:flex; align-items:baseline; gap:6px; min-width:0; padding:4px 6px; border-left:3px solid #5597c0; border-radius:3px; background:var(--darkened-bg, #f8f8f8); }
   .ticket-stat[data-filter-stat] { position:relative; padding-right:24px; }
   .ticket-stat-filter { position:absolute; top:3px; right:3px; width:17px; height:17px; padding:0; border:1px solid var(--border-color, #bbb); border-radius:3px; background:var(--body-bg, #fff); color:var(--link-fg, #417690); cursor:pointer; font-size:11px; line-height:15px; }
@@ -332,7 +332,7 @@
     <div class="ticket-workspace"><div class="ticket-workspace-main">
     <div class="ticket-step">
       <p class="ticket-hint">Choose one or more text-based IRCTC PDFs · up to 20 files, 5 MB each, 25 MB total.</p>
-      <div class="ticket-actions"><details id="ticket-add-menu" class="ticket-add-menu"><summary>Add tickets</summary><div class="ticket-add-menu-content"><label class="ticket-file-picker" for="ticket-file"><span class="ticket-file-picker-label">Choose PDFs</span><input id="ticket-file" type="file" accept="application/pdf,.pdf" aria-label="Ticket PDFs" multiple><span id="ticket-file-name" class="ticket-file-name">No files selected</span></label><button type="button" id="ticket-read" class="default">Read tickets</button><button type="button" id="ticket-choose-unassigned">Choose available tickets</button></div></details><label class="ticket-pnr-search" for="ticket-pnr-search"><span>PNR</span><input id="ticket-pnr-search" type="search" inputmode="numeric" autocomplete="off" placeholder="Search PNR" aria-label="Search tickets by PNR"></label><label class="ticket-select-all-control" for="ticket-select-all"><input id="ticket-select-all" type="checkbox" aria-label="Select all tickets"><span>All</span></label></div>
+      <div class="ticket-actions"><details id="ticket-add-menu" class="ticket-add-menu"><summary>Add tickets</summary><div class="ticket-add-menu-content"><label class="ticket-file-picker" for="ticket-file"><span class="ticket-file-picker-label">Choose PDFs</span><input id="ticket-file" type="file" accept="application/pdf,.pdf" aria-label="Ticket PDFs" multiple><span id="ticket-file-name" class="ticket-file-name">No files selected</span></label><button type="button" id="ticket-read" class="default">Read tickets</button><button type="button" id="ticket-choose-unassigned">Choose available tickets</button></div></details><label class="ticket-pnr-search" for="ticket-pnr-search"><span>Search</span><input id="ticket-pnr-search" type="search" autocomplete="off" placeholder="Search PNR or passenger" aria-label="Search tickets by PNR or passenger name"></label><label class="ticket-select-all-control" for="ticket-select-all"><input id="ticket-select-all" type="checkbox" aria-label="Select all tickets"><span>All</span></label></div>
     </div>
     <p id="ticket-error" class="ticket-feedback" role="status" aria-live="polite"></p>
     <div id="ticket-review" hidden>
@@ -445,6 +445,7 @@
           <div class="ticket-stat"><strong data-ticket-stat="tickets">—</strong><span>Tickets saved</span></div>
           <div class="ticket-stat"><strong data-ticket-stat="complete">—</strong><span>Fully matched</span></div>
           <div class="ticket-stat"><strong data-ticket-stat="needs_matching">—</strong><span>Partially matched</span></div>
+          <div class="ticket-stat"><strong data-ticket-stat="locked_pnrs">—</strong><span>Locked PNRs</span></div>
           <div class="ticket-stat"><strong data-ticket-stat="unlinked">—</strong><span>Tickets needing a journey</span></div>
           <div class="ticket-stat" data-assignment-stat><strong data-ticket-stat="passengers">—</strong><span>Total Booking</span></div>
           <div class="ticket-stat" data-assignment-stat><strong data-ticket-stat="assigned">—</strong><span>Allocated</span></div>
@@ -1835,7 +1836,9 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
   function applyTicketPnrSearch() {
     const query = (byId('ticket-pnr-search')?.value || '').trim().toLocaleLowerCase();
     document.querySelectorAll('.ticket-pool-item').forEach(box => {
-      box.hidden = Boolean(query && !String(box.dataset.pnr || '').toLocaleLowerCase().includes(query));
+      const pnr = String(box.dataset.pnr || '').toLocaleLowerCase();
+      const names = String(box.dataset.passengerNames || '').toLocaleLowerCase();
+      box.hidden = Boolean(query && !pnr.includes(query) && !names.includes(query));
     });
   }
   byId('ticket-pnr-search').addEventListener('input', applyTicketPnrSearch);
@@ -2356,7 +2359,7 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       const groupId = item.journey_id || '__unlinked__';
       if (!journeyStats.has(groupId)) journeyStats.set(groupId, {
         label: item.journey_id ? item.journey_short_label : 'No journey assigned',
-        tickets: 0, passengers: 0, complete: 0, needs_matching: 0, assigned: 0, unassigned: 0, name_mismatch: 0, unlinked: 0, needs_attention: 0,
+        tickets: 0, locked_pnrs: 0, passengers: 0, complete: 0, needs_matching: 0, assigned: 0, unassigned: 0, name_mismatch: 0, unlinked: 0, needs_attention: 0,
         confirmed: 0, rac: 0, waiting: 0, unknown: 0,
         partial_confirmed: partiallyConfirmed[groupId] || 0,
         fully_confirmed: fullyConfirmed[groupId] || 0,
@@ -2364,6 +2367,7 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       });
       const stats = journeyStats.get(groupId);
       stats.tickets++;
+      if (item.status_locked) stats.locked_pnrs++;
       stats.passengers += item.passenger_count;
       ['confirmed', 'rac', 'waiting', 'unknown'].forEach(key => { stats[key] += item.status_counts?.[key] || 0; });
       stats.unassigned += remaining.length;
@@ -3016,7 +3020,7 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
           const completeItems = document.createElement('div'); completeItems.className = 'ticket-pool-complete-items';
           let completeCount = 0;
           group.tickets.forEach((item, itemIndex) => {
-          const box = document.createElement('div'); box.className = 'ticket-pool-item'; box.dataset.ticketId = item.id; box.dataset.pnr = item.pnr; box.dataset.sortIndex = String(itemIndex);
+          const box = document.createElement('div'); box.className = 'ticket-pool-item'; box.dataset.ticketId = item.id; box.dataset.pnr = item.pnr; box.dataset.passengerNames = (item.passenger_names || []).join(' '); box.dataset.sortIndex = String(itemIndex);
           box.dataset.travelOrder = item.start_datetime || item.journey_date || '';
           const warningReasons = acknowledgedTicketWarnings.has(item.id) ? [] : (item.journey_warnings || []);
           if (warningReasons.length) box.classList.add('is-suspicious');
@@ -3279,13 +3283,14 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
   });
   refreshTicketPool();
   byId('ticket-read').addEventListener('click', async () => {
-    byId('ticket-add-menu').open = false;
     if (pendingManagedRemovals.has(`journey:${sidebarJourneyId}`)) { window.alert('Undo the journey removal before adding tickets.'); return; }
     if (!sidebarJourneyId || !sidebarJourneyIsTrain) { message('Select a train journey first.'); return; }
     const files = Array.from(byId('ticket-file').files);
     if (!files.length) { message('Choose at least one PDF first.'); return; }
     if (!canReplaceTicketReview()) return;
-    byId('ticket-read').disabled = true;
+    const readButton = byId('ticket-read');
+    readButton.disabled = true;
+    readButton.textContent = `Reading ${files.length} PDF${files.length === 1 ? '' : 's'}…`;
     resetTicketReview();
     message(`Reading ${files.length} PDF${files.length === 1 ? '' : 's'}…`);
     try {
@@ -3298,9 +3303,13 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       confirmedJourneyId = sidebarJourneyId;
       updateJourneyControls();
       refreshTicketPool();
-    } catch (e) { message(e.message || 'Could not read the ticket.'); }
+      byId('ticket-add-menu').open = false;
+    } catch (e) {
+      message(e.message || 'Could not read the ticket.');
+    }
     finally {
-      byId('ticket-read').disabled = false;
+      readButton.disabled = false;
+      readButton.textContent = 'Read tickets';
       byId('ticket-file').value = '';
       byId('ticket-file-name').textContent = 'No files selected';
     }

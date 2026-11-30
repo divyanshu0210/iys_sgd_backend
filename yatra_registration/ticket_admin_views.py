@@ -46,6 +46,138 @@ def _station_code(value):
     return match.group(1).upper() if match else ''
 
 
+def _ticket_is_fully_confirmed(passengers):
+    passengers = passengers or []
+    return bool(passengers) and all(
+        re.search(
+            r'\b(?:CNF|CONFIRMED)\b',
+            ' '.join(
+                str(passenger.get(field) or '')
+                for field in ('status', 'current_status', 'current_details', 'booking_status')
+            ),
+            re.IGNORECASE,
+        )
+        for passenger in passengers
+    )
+
+
+def _promote_existing_pnr_from_upload(pnr_record, ticket):
+    """Promote an unlocked PNR when a re-upload proves every row is CNF."""
+    if pnr_record.status_locked or not _ticket_is_fully_confirmed(ticket.get('passengers')):
+        return False
+    with transaction.atomic():
+        pnr_record = RailwayPNR.objects.select_for_update().get(pk=pnr_record.pk)
+        if pnr_record.status_locked:
+            return False
+        pnr_record.train_number = str(ticket.get('train_number') or pnr_record.train_number or '')
+        pnr_record.train_name = str(ticket.get('train_name') or pnr_record.train_name or '')
+        pnr_record.from_location = str(ticket.get('from_location') or pnr_record.from_location or '')
+        pnr_record.to_location = str(ticket.get('to_location') or pnr_record.to_location or '')
+        pnr_record.raw_response = ticket
+        pnr_record.status_locked = True
+        pnr_record.save(update_fields=[
+            'train_number', 'train_name', 'from_location', 'to_location',
+            'raw_response', 'status_locked', 'updated_at',
+        ])
+        for passenger in ticket.get('passengers') or []:
+            serial = int(passenger.get('serial_number'))
+            row = RailwayPNRPassenger.objects.filter(
+                pnr_record=pnr_record, serial_number=serial,
+            ).first()
+            defaults = {
+                'ticket_name': str(passenger.get('name') or ''),
+                'booking_status': str(passenger.get('booking_status') or ''),
+                'current_status': str(passenger.get('status') or ''),
+                'current_details': str(passenger.get('current_details') or passenger.get('status') or ''),
+                'berth_number': str(passenger.get('berth_number') or passenger.get('seat') or ''),
+                'berth_code': str(passenger.get('berth_code') or ''),
+                'raw_data': passenger,
+            }
+            if row is None:
+                RailwayPNRPassenger.objects.create(
+                    pnr_record=pnr_record, serial_number=serial, **defaults,
+                )
+            else:
+                for field, value in defaults.items():
+                    setattr(row, field, value)
+                row.save(update_fields=[*defaults.keys()])
+    return True
+
+
+def _create_or_reconcile_pnr_from_upload(journey, ticket):
+    """Persist the parsed PNR immediately when a ticket is read.
+
+    Uploads are source data, so they create the PNR/passenger rows before any
+    devotee matching is saved.  A locked PNR remains authoritative.  An
+    unlocked PNR also keeps its existing refreshed values, except when the
+    new upload proves that every passenger is confirmed; then it is promoted
+    and locked.
+    """
+    pnr = str(ticket.get('pnr') or '').strip()
+    if not journey or not re.fullmatch(r'\d{10}', pnr):
+        return None
+    passengers = ticket.get('passengers') or []
+    fully_confirmed = _ticket_is_fully_confirmed(passengers)
+    pnr_defaults = {
+        'train_number': str(ticket.get('train_number') or ''),
+        'train_name': str(ticket.get('train_name') or ''),
+        'from_location': str(ticket.get('from_location') or ''),
+        'to_location': str(ticket.get('to_location') or ''),
+        'journey_date': ticket.get('journey_date') or None,
+        'class_code': str(ticket.get('class_code') or ''),
+        'quota': str(ticket.get('quota') or ''),
+        'chart_status': str(ticket.get('chart_status') or ''),
+        'raw_response': ticket,
+        'status_locked': fully_confirmed,
+    }
+    pnr_record = RailwayPNR.objects.select_for_update().filter(
+        journey=journey, pnr=pnr,
+    ).first()
+    existing_pnr = pnr_record is not None
+    promote_existing_pnr = bool(
+        existing_pnr and not pnr_record.status_locked and fully_confirmed
+    )
+    if pnr_record is None:
+        pnr_record = RailwayPNR.objects.create(
+            journey=journey, pnr=pnr, **pnr_defaults,
+        )
+    elif promote_existing_pnr:
+        for field, value in pnr_defaults.items():
+            setattr(pnr_record, field, value)
+        pnr_record.save(update_fields=[*pnr_defaults.keys(), 'updated_at'])
+
+    for passenger in passengers:
+        serial = int(passenger.get('serial_number'))
+        passenger_defaults = {
+            'ticket_name': str(passenger.get('name') or ''),
+            'booking_status': str(passenger.get('booking_status') or ''),
+            'booking_details': str(passenger.get('booking_details') or ''),
+            'current_status': str(passenger.get('status') or ''),
+            'current_details': str(passenger.get('current_details') or passenger.get('status') or ''),
+            'coach': str(passenger.get('coach') or ''),
+            'berth_number': str(passenger.get('berth_number') or passenger.get('seat') or ''),
+            'berth_code': str(passenger.get('berth_code') or ''),
+            'raw_data': passenger,
+        }
+        existing_passenger = RailwayPNRPassenger.objects.filter(
+            pnr_record=pnr_record, serial_number=serial,
+        ).first()
+        if existing_pnr and existing_passenger and not promote_existing_pnr:
+            # Do not overwrite data that may have been refreshed from RailKit.
+            continue
+        if existing_passenger is None:
+            RailwayPNRPassenger.objects.create(
+                pnr_record=pnr_record,
+                serial_number=serial,
+                **passenger_defaults,
+            )
+        else:
+            for field, value in passenger_defaults.items():
+                setattr(existing_passenger, field, value)
+            existing_passenger.save(update_fields=[*passenger_defaults.keys()])
+    return pnr_record
+
+
 def _passenger_status_category(status):
     status = re.sub(r'\s+', '', str(status or '').upper())
     if re.match(r'^(?:CNF|CONFIRMED)(?:\b|/|\d)', status):
@@ -202,6 +334,12 @@ def preview_train_ticket(request, yatra_id):
                     yatra=yatra, pnr=ticket['pnr'],
                     defaults={'document': saved_documents[digest], 'ticket_data': stored_data},
                 )
+                if entry.journey_id:
+                    existing_pnr = RailwayPNR.objects.filter(
+                        journey_id=entry.journey_id, pnr=ticket['pnr'],
+                    ).first()
+                    if existing_pnr:
+                        _promote_existing_pnr_from_upload(existing_pnr, ticket)
                 ticket['pool_entry_id'] = str(entry.pk)
                 ticket['new_pool_entry'] = entry_created
                 ticket['saved_journey_id'] = str(entry.journey_id) if entry.journey_id else None
@@ -235,6 +373,10 @@ def list_saved_tickets(request, yatra_id):
     assigned = {}
     current_statuses = {}
     registration_assignments = {}
+    pnr_lock_states = {
+        (pnr.pnr, pnr.journey_id): pnr.status_locked
+        for pnr in RailwayPNR.objects.filter(journey__yatra=yatra)
+    }
     name_mismatches = {}
     assigned_status_rows = []
     registration_ticket_segments = {}
@@ -354,9 +496,11 @@ def list_saved_tickets(request, yatra_id):
                 if entry.journey_id else ''
             ),
             'unmatched_names': unmatched,
+            'passenger_names': [str(passenger.get('name') or '') for passenger in passengers],
             'assigned_passengers': list(matched.values()),
             'name_mismatch_count': len(name_mismatches.get((entry.pnr, entry.journey_id), set())),
             'passenger_count': len(passengers),
+            'status_locked': bool(pnr_lock_states.get((entry.pnr, entry.journey_id), False)),
             'status_counts': status_counts,
             'journey_warnings': (
                 _ticket_journey_warnings(entry.journey, entry.ticket_data, journey_routes.get(entry.journey_id))
@@ -597,6 +741,13 @@ def assign_saved_tickets_journey(request, yatra_id):
         if warnings and not allow_mismatches and any(item['id'] not in approved for item in warnings):
             return JsonResponse({'error': 'Some tickets need your confirmation.', 'warnings': warnings}, status=409)
         TicketPoolEntry.objects.filter(pk__in=ids, yatra=yatra, journey__isnull=True).update(journey=journey)
+        # TicketPoolEntry is the upload/index record, while the railway PNR
+        # tables are the normalized source used by the admin and user views.
+        # Create them as soon as the uploaded ticket is accepted for this
+        # journey; bulk save should only add devotee assignments afterward.
+        for entry in entries:
+            if not entry.journey_id:
+                _create_or_reconcile_pnr_from_upload(journey, entry.ticket_data)
     return JsonResponse({'linked': len(ids), 'warnings': warnings})
 
 
