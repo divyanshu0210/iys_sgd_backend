@@ -1,3 +1,5 @@
+import re
+
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views import View
@@ -30,6 +32,25 @@ from uuid import UUID
 from .payment_rules import payment_block_reason
 from django.contrib.admin.views.decorators import staff_member_required
 from django.utils.decorators import method_decorator
+
+
+def _ticket_boarding_route_order(passenger):
+    """Return the ticket's boarding-station position in its train route."""
+    raw_response = passenger.pnr_record.raw_response or {}
+    if not isinstance(raw_response, dict):
+        return 10**6
+    route = raw_response.get('route_stations') or raw_response.get('route') or []
+    if not isinstance(route, list):
+        return 10**6
+    positions = {
+        str(stop.get('stnCode') or stop.get('code') or '').upper(): index
+        for index, stop in enumerate(route)
+        if isinstance(stop, dict) and (stop.get('stnCode') or stop.get('code'))
+    }
+    match = re.search(r'\(([A-Z0-9]{2,6})\)\s*$', passenger.pnr_record.from_location or '', re.I)
+    return positions.get(match.group(1).upper(), 10**6) if match else 10**6
+
+
 def active_registration_phase(yatra, on_date=None):
     """Use the first installment as the registration window."""
     on_date = on_date or timezone.localdate()
@@ -661,6 +682,26 @@ class YatraRegistrationView(APIView):
                                     ).data,
                                     "vehicle_number": j.vehicle_number,
                                     "seat_number": j.seat_number,
+                                    "ticket_segments": [
+                                        {
+                                            "pnr": passenger.pnr_record.pnr,
+                                            "train_number": passenger.pnr_record.train_number,
+                                            "train_name": passenger.pnr_record.train_name,
+                                            "from_location": passenger.pnr_record.from_location,
+                                            "to_location": passenger.pnr_record.to_location,
+                                            "serial_number": passenger.serial_number,
+                                            "ticket_name": passenger.ticket_name,
+                                            "status": passenger.current_status or passenger.current_details or passenger.booking_status,
+                                            "details": passenger.current_details or passenger.current_status or passenger.booking_details,
+                                            "coach": passenger.coach,
+                                            "berth_number": passenger.berth_number,
+                                            "berth_code": passenger.berth_code,
+                                        }
+                                        for passenger in sorted(
+                                            j.railway_pnr_passengers.select_related('pnr_record').all(),
+                                            key=_ticket_boarding_route_order,
+                                        )
+                                    ],
                                 }
                                 for j in registration.journey_allocations.all()
                             ],
