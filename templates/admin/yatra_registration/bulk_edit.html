@@ -288,6 +288,9 @@
   .ticket-assignment-route { display:block; font-weight:600; line-height:1.35; overflow-wrap:anywhere; }
   .ticket-assignment-meta { display:flex; flex-wrap:wrap; gap:5px 12px; margin-top:4px; color:var(--body-quiet-color, #666); font-size:11px; }
   .ticket-assignment-pending { font-weight:600; color:var(--link-fg, #417690); }
+  .assignment-pending-note { display:block; margin-top:4px; color:var(--link-fg, #417690); font-size:11px; font-weight:600; }
+  .entry-box.pending-accommodation-addition::after { content:'Accommodation addition pending save'; display:block; margin-top:6px; color:var(--link-fg, #417690); font-size:11px; font-weight:600; }
+  .entry-box.pending-journey-addition::after { content:'Journey addition pending save'; display:block; margin-top:6px; color:var(--link-fg, #417690); font-size:11px; font-weight:600; }
   .ticket-removal-undo { margin:4px 0; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; }
   .ticket-removal-undo button { width:30px; height:30px; padding:0; border:1px solid var(--border-color, #ccc); border-radius:50%; background:var(--body-bg, #fff); color:var(--link-fg, #417690); font-size:19px; line-height:1; cursor:pointer; }
   .row-last-controls { display:flex; align-items:center; gap:6px; min-width:0; }
@@ -299,21 +302,28 @@
   .change-map-thumb { position:absolute; left:2px; right:2px; border-radius:5px; background:#41769055; pointer-events:none; }
   .change-map-mark { position:absolute; left:1px; width:12px; height:7px; min-height:0; padding:0; border:0; border-radius:2px; background:#d77900; cursor:pointer; transform:translateY(-50%); }
   .change-map-mark.ticket-filter-mark { background:#417690; }
+  .change-map-mark.selected-row-mark { background:#417690; }
   .change-map-mark.assigned-ticket-mark { width:16px; height:10px; left:-1px; background:#417690; box-shadow:0 0 0 2px #e5f2fb; }
   .change-map-mark:hover, .change-map-mark:focus { height:11px; background:#a54f00; outline:2px solid var(--body-fg, #333); }
   .bulk-save-dock { position:fixed; left:0; right:calc(var(--saved-ticket-width) + 8px); bottom:0; z-index:99; display:flex; justify-content:flex-start; align-items:center; gap:12px; min-height:64px; box-sizing:border-box; padding:8px 32px 8px 16px; background:var(--body-bg, #fff); border-top:1px solid var(--border-color, #ddd); box-shadow:0 -2px 10px #0002; }
   .bulk-save-dock button { font-size:14px; padding:12px 20px; color:#fff; border:0; border-radius:7px; box-shadow:0 3px 12px #0004; }
   .bulk-save-dock #ticket-match-count { margin:0; max-width:none; white-space:nowrap; color:var(--body-quiet-color, #666); font-size:12px; }
+  .bulk-save-dock #bulk-change-summary { margin:0; color:var(--body-quiet-color, #666); font-size:12px; line-height:1.3; }
+  .bulk-save-dock #bulk-change-summary[hidden] { display:none; }
   .bulk-save-dock .ticket-feedback { margin:0; max-width:55%; }
   .bulk-save-dock #saveBtn { margin-left:auto; }
   .bulk-save-dock #ticket-apply { background:#417690; cursor:pointer; }
   .bulk-save-dock #ticket-apply:disabled { background:#6c757d; cursor:not-allowed; }
   .bulk-save-dock #ticket-apply[hidden] { display:none; }
+  .bulk-save-dock #bulk-review-undo { background:#fff; color:#8a3b12; border:1px solid #c46b2c; box-shadow:none; cursor:pointer; }
+  .bulk-save-dock #bulk-review-undo[hidden] { display:none; }
   .bulk-save-dock #ticket-selection-cancel { background:#fff; color:#8a3b12; border:1px solid #c46b2c; box-shadow:none; cursor:pointer; }
   .bulk-save-dock #ticket-selection-cancel:hover, .bulk-save-dock #ticket-selection-cancel:focus-visible { background:#fff3e8; border-color:#a94f0f; color:#6f2c0b; }
   .bulk-save-dock #ticket-selection-cancel[hidden] { display:none; }
   .bulk-table { width:100%; min-width:850px; font-size:13px; border-collapse:collapse; }
   .bulk-table .data-row > td:nth-child(-n+3) { cursor:pointer; }
+  .bulk-table .data-row.is-selected > td { background:#e5f2fb; }
+  .bulk-table .data-row.changed > td { background:#fff3cd; }
   .bulk-table .data-row.ticket-filter-match > td { background:#e5f2fb; }
   .bulk-table .data-row.changed.ticket-filter-match > td { background:#fff3cd; }
   .bulk-table .data-row.pending-ticket-deletion > td { background:#fff3cd; }
@@ -361,7 +371,6 @@
   <div class="sidebar-bulk-actions" id="bulkActionBar">
     <div class="sidebar-bulk-heading">
       <span class="sidebar-bulk-count"><strong id="selectedCount">0</strong> devotees selected</span>
-      <button type="button" class="sidebar-bulk-apply" onclick="applyBulkActions()">Apply to selected</button>
     </div>
 
     <div class="sidebar-bulk-fields">
@@ -515,7 +524,7 @@
        class="row-select"
        name="selected_regs"
        value="{{ reg.id }}"
-       onchange="updateSelection()">
+       onchange="handleRowSelectionChange(this)">
             </td>
             <td>{{ forloop.counter }}</td>
             <td>
@@ -601,9 +610,11 @@
     <div id="bulk-table-scrollbar" class="bulk-table-scrollbar" hidden aria-label="Scroll devotee table horizontally"><div class="bulk-table-scrollbar-track"></div></div>
     <div class="bulk-save-dock">
       <button type="button" id="ticket-apply" hidden disabled>Apply to rows for review</button>
+      <button type="button" id="bulk-review-undo" hidden>Undo</button>
       <button type="button" id="ticket-selection-cancel" hidden>Cancel selection</button>
       <p id="ticket-match-count" class="ticket-status" aria-live="polite" hidden></p>
       <p id="ticket-apply-message" class="ticket-feedback" role="status" aria-live="polite"></p>
+      <p id="bulk-change-summary" role="status" aria-live="polite" hidden></p>
       <button type="submit" id="saveBtn" class="default" disabled
               style="background:#6c757d; cursor:not-allowed;">
         No Changes to Save
@@ -618,6 +629,63 @@
 let hasChanges = false;
 const originalBulkRows = new Map(Array.from(document.querySelectorAll('.data-row'), row => [row.dataset.regId, row.cloneNode(true)]));
 const pendingManagedRemovals = new Map();
+let changePreviewScheduled = false;
+function scheduleChangePreview() {
+  if (changePreviewScheduled) return;
+  changePreviewScheduled = true;
+  requestAnimationFrame(() => { changePreviewScheduled = false; renderChangePreview(); });
+}
+function renderChangePreview() {
+  const counts = {accommodationAdds:0, accommodationRemovals:0, journeyAdds:0, journeyRemovals:0, customFields:0, details:0};
+  document.querySelectorAll('.data-row').forEach(row => {
+    const original = originalBulkRows.get(row.dataset.regId);
+    const included = row.classList.contains('changed') && row.querySelector('.row-select')?.checked;
+    row.querySelectorAll('.entry-box').forEach(box => {
+      const accAdd = Boolean(box.querySelector('input[name^="new_acc_id_"]'));
+      const journeyAdd = Boolean(box.querySelector('input[name^="new_journey_id_"]')) && box.dataset.ticketCreated !== 'true';
+      box.classList.toggle('pending-accommodation-addition', accAdd);
+      box.classList.toggle('pending-journey-addition', journeyAdd);
+      if (!included) return;
+      if (accAdd) counts.accommodationAdds++;
+      if (journeyAdd) counts.journeyAdds++;
+      if (box.classList.contains('pending-accommodation-removal')) counts.accommodationRemovals++;
+      if (box.classList.contains('pending-journey-removal')) counts.journeyRemovals++;
+    });
+    row.querySelectorAll('select[name^="cf_"]').forEach(select => {
+      const old = original && Array.from(original.querySelectorAll('select[name^="cf_"]')).find(item => item.name === select.name);
+      const changed = Boolean(old && select.value !== old.value);
+      const cell = select.closest('td');
+      let note = cell.querySelector('.assignment-pending-note');
+      if (changed) {
+        if (!note) { note = document.createElement('span'); note.className = 'assignment-pending-note'; cell.appendChild(note); }
+        const before = old.selectedOptions[0]?.textContent.trim() || '—';
+        const after = select.selectedOptions[0]?.textContent.trim() || '—';
+        const message = `${before} → ${after} · pending save`;
+        if (note.textContent !== message) note.textContent = message;
+        if (included) counts.customFields++;
+      } else if (note) note.remove();
+    });
+    if (included) row.querySelectorAll('input.track-change').forEach(input => {
+      if (!input.name.startsWith('new_') && !input.disabled && input.value !== input.defaultValue) counts.details++;
+    });
+  });
+  const payload = JSON.parse(document.getElementById('ticket-payload').value || '[]');
+  const ticketChanges = payload.reduce((total, ticket) => total + (ticket.passengers || []).filter(passenger => passenger.registration || passenger.explicit_unassign).length, 0);
+  const ticketRemovals = JSON.parse(document.getElementById('removed-ticket-passengers').value || '[]').length;
+  const removedTickets = JSON.parse(document.getElementById('deleted-tickets').value || '[]').length;
+  const journeyMoves = JSON.parse(document.getElementById('journey-moves').value || '[]').length;
+  const parts = [];
+  const add = (count, label) => { if (count) parts.push(`${count} ${label}`); };
+  add(counts.accommodationAdds, 'accommodation added'); add(counts.accommodationRemovals, 'accommodation removed');
+  add(counts.journeyAdds, 'journey added'); add(counts.journeyRemovals, 'journey removed');
+  add(counts.customFields, 'custom field changed'); add(counts.details, 'room, bed or travel detail changed'); add(journeyMoves, 'journey moved');
+  add(ticketChanges, 'ticket assignment changed'); add(ticketRemovals, 'ticket assignment removed');
+  add(removedTickets, 'ticket removed'); add(pendingManagedRemovals.size, 'managed item removed');
+  const summary = document.getElementById('bulk-change-summary');
+  summary.textContent = parts.join(' · ');
+  summary.hidden = !parts.length;
+  window.dispatchEvent(new Event('bulk-preview-changed'));
+}
 function updateManagedRemovalPreview() {
   document.querySelectorAll('.journey-select option, #bulkJourney option, #bulkAccommodation option, [onchange^="addAccommodation"] option').forEach(option => {
     const isJourney = option.closest('select').matches('.journey-select, #bulkJourney');
@@ -800,7 +868,7 @@ function updateManagedRemovalPreview() {
 
 function syncRowUndoButton(row) {
   const undo = row.querySelector('.row-undo');
-  if (undo) undo.hidden = !row.classList.contains('changed');
+  if (undo) undo.hidden = !row.classList.contains('changed') || row.dataset.directRowChange !== 'true';
 }
 
 function escapeJourneyText(value) {
@@ -809,7 +877,8 @@ function escapeJourneyText(value) {
   return span.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function markChanged(row) {
+function markChanged(row, source = 'row') {
+  if (source === 'row') row.dataset.directRowChange = 'true';
   const checkbox = row.querySelector('.row-select');
   if (checkbox && !checkbox.checked) {
     checkbox.checked = true;
@@ -821,9 +890,12 @@ function markChanged(row) {
     enableSaveButton();
   }
   syncRowUndoButton(row);
+  window.syncBulkReviewButtons?.();
+  scheduleChangePreview();
 }
 
 function enableSaveButton() {
+  scheduleChangePreview();
   const btn = document.getElementById('saveBtn');
   btn.disabled = false;
   btn.style.backgroundColor = '#28a745';
@@ -838,6 +910,7 @@ function enableSaveButton() {
 }
 
 function disableSaveButton() {
+  scheduleChangePreview();
   if (JSON.parse(document.getElementById('deleted-tickets').value || '[]').length || pendingManagedRemovals.size) { enableSaveButton(); return; }
   const btn = document.getElementById('saveBtn');
   btn.disabled = true;
@@ -966,7 +1039,7 @@ document.querySelectorAll('.ticket-segment-assignments').forEach(sortJourneyTick
   }
   function render() {
     scheduled = false;
-    const rows = Array.from(document.querySelectorAll('.data-row.changed, .data-row.pending-ticket-deletion, .data-row.pending-managed-removal, .data-row.ticket-filter-match, .data-row.assigned-ticket-focused')).filter(row => row.getClientRects().length);
+    const rows = Array.from(document.querySelectorAll('.data-row.is-selected, .data-row.changed, .data-row.pending-ticket-deletion, .data-row.pending-managed-removal, .data-row.ticket-filter-match, .data-row.assigned-ticket-focused')).filter(row => row.getClientRects().length);
     const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, window.innerHeight);
     map.hidden = docHeight <= window.innerHeight;
     const visibleFraction = Math.min(1, window.innerHeight / docHeight);
@@ -979,14 +1052,16 @@ document.querySelectorAll('.ticket-segment-assignments').forEach(sortJourneyTick
       let button = rowMarks.get(row);
       if (!button) {
         button = document.createElement('button');
-        const name = row.querySelector('td:nth-child(3) strong')?.textContent.trim() || 'devotee';
         button.type = 'button'; button.className = 'change-map-mark';
-        button.title = `Go to changed row: ${name}`;
-        button.setAttribute('aria-label', button.title);
         button.addEventListener('click', () => row.scrollIntoView({behavior:'smooth', block:'center'}));
         rowMarks.set(row, button); marks.appendChild(button);
       }
+      const name = row.querySelector('td:nth-child(3) strong')?.textContent.trim() || 'devotee';
+      const reason = row.classList.contains('changed') ? 'unsaved changes' : row.classList.contains('pending-ticket-deletion') || row.classList.contains('pending-managed-removal') ? 'pending removal' : row.classList.contains('is-selected') ? 'selected' : 'highlighted ticket';
+      button.title = `Go to ${name}: ${reason}`;
+      button.setAttribute('aria-label', button.title);
       button.classList.toggle('ticket-filter-mark', row.classList.contains('ticket-filter-match') && !row.classList.contains('changed') && !row.classList.contains('pending-ticket-deletion'));
+      button.classList.toggle('selected-row-mark', row.classList.contains('is-selected') && !row.classList.contains('changed') && !row.classList.contains('pending-ticket-deletion') && !row.classList.contains('pending-managed-removal'));
       button.classList.toggle('assigned-ticket-mark', row.classList.contains('assigned-ticket-focused'));
       button.style.top = `${Math.min(100, Math.max(0, (row.getBoundingClientRect().top + window.scrollY + row.offsetHeight / 2) / docHeight * 100))}%`;
     });
@@ -994,6 +1069,7 @@ document.querySelectorAll('.ticket-segment-assignments').forEach(sortJourneyTick
   new MutationObserver(schedule).observe(document.getElementById('bulkForm'), {subtree:true, childList:true, attributes:true, attributeFilter:['class', 'style', 'hidden']});
   if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
   window.addEventListener('resize', schedule);
+  window.addEventListener('bulk-preview-changed', schedule);
   window.addEventListener('scroll', schedule, {passive:true});
   function scrollFromPointer(event) {
     const bounds = map.getBoundingClientRect();
@@ -1188,34 +1264,93 @@ document.getElementById('bulk-table').addEventListener('click', function(event) 
   checkbox.dispatchEvent(new Event('change', {bubbles: true}));
 });
 document.getElementById('selectAll').addEventListener('change', function() {
-  document.querySelectorAll('.row-select').forEach(cb => cb.checked = this.checked);
+  const shouldSelect = this.checked;
+  if (!shouldSelect) {
+    const changed = Array.from(document.querySelectorAll('.row-select:checked')).filter(cb => cb.closest('.data-row').classList.contains('changed'));
+    if (changed.length && !confirm(`Deselecting will undo unsaved changes for ${changed.length} devotee${changed.length === 1 ? '' : 's'}. Continue?`)) {
+      updateSelection();
+      return;
+    }
+    changed.forEach(cb => undoDeselectedRow(cb.closest('.data-row')));
+  }
+  document.querySelectorAll('.row-select').forEach(cb => cb.checked = shouldSelect);
   updateSelection();
 });
 
+function undoDeselectedRow(row) {
+  const undo = row.querySelector('.row-undo');
+  if (!undo) return false;
+  const previous = window.undoingAllRows;
+  window.undoingAllRows = true;
+  try { undo.click(); } finally { window.undoingAllRows = previous; }
+  return !row.isConnected;
+}
+
+function handleRowSelectionChange(checkbox) {
+  const row = checkbox.closest('.data-row');
+  if (!checkbox.checked && row.classList.contains('changed')) {
+    if (!confirm('Deselecting this devotee will undo their unsaved row changes. Continue?') || !undoDeselectedRow(row)) {
+      checkbox.checked = true;
+    }
+  }
+  updateSelection();
+}
+
 function updateSelection() {
-  const count = document.querySelectorAll('.row-select:checked').length;
+  const checkboxes = Array.from(document.querySelectorAll('.row-select'));
+  const count = checkboxes.filter(checkbox => checkbox.checked).length;
+  checkboxes.forEach(checkbox => checkbox.closest('.data-row').classList.toggle('is-selected', checkbox.checked));
+  const selectAll = document.getElementById('selectAll');
+  selectAll.checked = Boolean(checkboxes.length && count === checkboxes.length);
+  selectAll.indeterminate = count > 0 && count < checkboxes.length;
   document.getElementById('selectedCount').textContent = count;
   document.getElementById('bulkActionBar').style.display = count > 0 ? 'block' : 'none';
   document.getElementById('bulk-actions-divider').hidden = count === 0;
+  window.syncBulkReviewButtons?.();
+  scheduleChangePreview();
 }
 
+let bulkActionUndo = null;
+function bulkActionsReady() {
+  return Boolean(document.querySelector('.row-select:checked') &&
+    Array.from(document.querySelectorAll('#bulkAccommodation, #bulkJourney, .bulk-custom-field')).some(select => select.value));
+}
+document.getElementById('bulkActionBar').addEventListener('change', () => window.syncBulkReviewButtons?.());
+document.getElementById('bulkForm').addEventListener('input', event => {
+  if (!event.isTrusted || !bulkActionUndo) return;
+  bulkActionUndo.filter(item => item.row === event.target.closest('.data-row')).forEach(item => { item.edited = true; });
+}, true);
+document.getElementById('bulkForm').addEventListener('click', event => {
+  if (!event.isTrusted || !bulkActionUndo || !event.target.closest('.data-row button')) return;
+  bulkActionUndo.filter(item => item.row === event.target.closest('.data-row')).forEach(item => { item.edited = true; });
+}, true);
+document.getElementById('bulkForm').addEventListener('change', event => {
+  if (!event.isTrusted || !bulkActionUndo) return;
+  bulkActionUndo.filter(item => item.row === event.target.closest('.data-row')).forEach(item => { item.edited = true; });
+}, true);
 
 // APPLY BULK ACTIONS
 function applyBulkActions() {
   const selected = document.querySelectorAll('.row-select:checked');
-  if (selected.length === 0) return;
+  if (!selected.length || !bulkActionsReady()) return false;
 
   const accId = document.getElementById('bulkAccommodation').value;
   const journeyId = document.getElementById('bulkJourney').value;
   const vehicle = document.getElementById('bulkVehicle').value.trim();
   const room = document.getElementById('bulkRoom').value.trim();
 
+  const changes = [];
   selected.forEach((cb, i) => {
     const row = cb.closest('.data-row');
     const regId = row.dataset.regId;
+    const state = {row, checked: cb.checked, changed: row.classList.contains('changed'), background: row.style.backgroundColor, nodes: [], fields: [], edited: false};
+    const accContainer = document.getElementById('acc_container_' + regId);
+    const journeyContainer = document.getElementById('journey_container_' + regId);
 
     if (accId) addAccommodationBulk(regId, accId, room, i);
     if (journeyId) addJourneyBulk(regId, journeyId, vehicle, i);
+    if (accId) state.nodes.push(accContainer.lastElementChild);
+    if (journeyId) state.nodes.push(journeyContainer.lastElementChild);
 
     // Bulk assign custom fields
     document.querySelectorAll('.bulk-custom-field').forEach(sel => {
@@ -1223,13 +1358,17 @@ function applyBulkActions() {
         const fieldId = sel.dataset.fieldId;
         const valueId = sel.value;
         const currentSelect = document.querySelector(`select[name="cf_${fieldId}_${regId}"]`);
-        if (currentSelect) {
+        if (currentSelect && currentSelect.value !== valueId) {
+          state.fields.push({select: currentSelect, before: currentSelect.value, applied: valueId});
           currentSelect.value = valueId;
-          markChanged(row);
+          markChanged(row, 'bulk');
         }
       }
     });
+    if (state.nodes.length || state.fields.length) changes.push(state);
   });
+  if (!changes.length) return false;
+  bulkActionUndo = (bulkActionUndo || []).concat(changes);
 
   // Reset bulk selectors
   document.getElementById('bulkAccommodation').value = '';
@@ -1239,6 +1378,28 @@ function applyBulkActions() {
   document.querySelectorAll('.bulk-custom-field').forEach(s => s.value = '');
   document.getElementById('bulkRoomWrapper').style.display = 'none';
   document.getElementById('bulkVehicleWrapper').style.display = 'none';
+  window.syncBulkReviewButtons?.();
+  return true;
+}
+
+function undoBulkActions() {
+  if (!bulkActionUndo) return;
+  for (const state of [...bulkActionUndo].reverse()) {
+    if (!state.row.isConnected) continue;
+    state.nodes.forEach(node => { if (node.isConnected) node.remove(); });
+    state.fields.forEach(({select, before, applied}) => { if (select.isConnected && select.value === applied) select.value = before; });
+    if (!state.edited) {
+      state.row.querySelector('.row-select').checked = state.checked;
+      state.row.classList.toggle('changed', state.changed);
+      state.row.style.backgroundColor = state.background;
+      syncRowUndoButton(state.row);
+    }
+  }
+  bulkActionUndo = null;
+  updateSelection();
+  if (document.querySelector('.data-row.changed')) enableSaveButton(); else disableSaveButton();
+  window.syncBulkReviewButtons?.();
+  return true;
 }
 
 // HELPER FUNCTIONS FOR BULK ADD
@@ -1259,7 +1420,7 @@ function addAccommodationBulk(regId, accId, room, idx) {
     <input type="hidden" name="new_acc_id_${regId}_${uid}" value="${accId}">
   `;
   container.appendChild(div);
-  markChanged(container.closest('.data-row'));
+  markChanged(container.closest('.data-row'), 'bulk');
 }
 
 function addJourneyBulk(regId, journeyId, vehicle, idx) {
@@ -1280,7 +1441,7 @@ function addJourneyBulk(regId, journeyId, vehicle, idx) {
     <input type="hidden" name="new_journey_id_${regId}_${uid}" value="${journeyId}">
   `;
   container.appendChild(div);
-  markChanged(container.closest('.data-row'));
+  markChanged(container.closest('.data-row'), 'bulk');
 }
 
 // Reset after save
@@ -2092,7 +2253,7 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
     const row = button.closest('.data-row');
     const registrationId = row.dataset.regId;
     const original = originalBulkRows.get(registrationId);
-    if (!original || !confirm('Undo all unsaved changes for this devotee, including ticket, journey and accommodation changes?')) return;
+    if (!original || (!window.undoingAllRows && !confirm('Undo all unsaved changes for this devotee, including ticket, journey and accommodation changes?'))) return;
 
     const appliedPayload = JSON.parse(byId('ticket-payload').value || '[]');
     const reassignments = appliedPayload.flatMap(item => (item.passengers || []).filter(passenger => passenger.already_assigned && passenger.registration && passenger.registration !== passenger.assigned_registration && [passenger.registration, passenger.assigned_registration].includes(registrationId)).map(passenger => ({pnr:item.pnr, serial:String(passenger.serial_number), original:passenger.assigned_registration})));
@@ -2133,6 +2294,10 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
     for (const [key, change] of pendingTicketLines) {
       if (change.box.closest('.data-row') === row) pendingTicketLines.delete(key);
     }
+    if (bulkActionUndo) {
+      bulkActionUndo = bulkActionUndo.filter(change => change.row !== row);
+      if (!bulkActionUndo.length) bulkActionUndo = null;
+    }
     ticketRowSnapshots.delete(row);
     if (savedRemovalUndo?.row === row) { savedRemovalUndo = null; recordingSavedRemoval = false; removalUndoControls.remove(); }
 
@@ -2145,6 +2310,7 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
     updateSelection();
     if (document.querySelector('.data-row.changed')) enableSaveButton(); else disableSaveButton();
     if (!JSON.parse(byId('ticket-payload').value || '[]').some(item => (item.passengers || []).some(passenger => passenger.registration || passenger.explicit_unassign))) setApplyButtonMode(false);
+    syncBulkReviewButtons();
     updatePoolMatchPreview();
   });
   window.syncTicketReviewRemoval = (registrationId, journeyId, pnr, serial, restoreSaved = false) => {
@@ -2809,16 +2975,26 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
     const confirmed = Boolean(sidebarJourneyId && confirmedJourneyId === sidebarJourneyId);
     byId('ticket-passenger-step').hidden = !confirmed;
     const applyButton = byId('ticket-apply');
-    applyButton.hidden = !(confirmed && tickets.length);
-    byId('ticket-match-count').hidden = applyButton.hidden;
-    if (!confirmed || !tickets.length) applyButton.disabled = true;
+    applyButton.dataset.ticketReady = confirmed && tickets.length ? 'true' : 'false';
+    byId('ticket-match-count').hidden = !(confirmed && tickets.length);
+    syncBulkReviewButtons();
     updatePoolMatchPreview();
   }
+  function syncBulkReviewButtons() {
+    const button = byId('ticket-apply');
+    const ticketReady = button.dataset.ticketReady === 'true' && button.dataset.applied !== 'true';
+    const bulkReady = bulkActionsReady();
+    button.hidden = !ticketReady && !bulkReady;
+    button.disabled = !ticketReady && !bulkReady;
+    button.textContent = 'Apply to rows for review';
+    byId('bulk-review-undo').hidden = !bulkActionUndo && button.dataset.applied !== 'true' && !document.querySelector('.data-row.changed[data-direct-row-change="true"]');
+  }
+  window.syncBulkReviewButtons = syncBulkReviewButtons;
   function setApplyButtonMode(applied) {
     const button = byId('ticket-apply');
     button.dataset.applied = applied ? 'true' : 'false';
-    button.textContent = applied ? 'Undo' : 'Apply to rows for review';
-    button.title = applied ? 'Undo the applied ticket changes' : 'Apply ticket matches to the rows for review';
+    button.title = 'Apply selected changes to the rows for review';
+    syncBulkReviewButtons();
   }
   function resetTicketReview({clearPoolSelection = false} = {}) {
     if (clearPoolSelection) clearTicketPoolSelection();
@@ -3532,7 +3708,7 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
     }
     for (const passenger of removals) {
       const container = document.getElementById(`journey_container_${passenger.assigned_registration}`);
-      const row = container.closest('.data-row'); rememberTicketRow(row); row.querySelector('.row-select').checked = true; markChanged(row);
+      const row = container.closest('.data-row'); rememberTicketRow(row); row.querySelector('.row-select').checked = true; markChanged(row, 'bulk');
       const box = Array.from(container.children).find(child => child.dataset.journeyId === journeyId);
       const line = box && Array.from(box.querySelectorAll('.ticket-assignment[data-pnr]')).find(segment => segment.dataset.pnr === passenger.pnr && String(segment.dataset.serial) === String(passenger.serial_number));
       if (line) {
@@ -3616,19 +3792,37 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
       });
       sortJourneyTicketSegments(segmentList);
       updateJourneyLegacyFields(box);
-      const row = container.closest('.data-row'); row.querySelector('.row-select').checked = true; markChanged(row);
+      const row = container.closest('.data-row'); row.querySelector('.row-select').checked = true; markChanged(row, 'bulk');
     });
     byId('ticket-payload').value = JSON.stringify(payloadTickets);
     updateSelection();
     setApplyButtonMode(true);
-    byId('ticket-apply').disabled = false;
+    syncBulkReviewButtons();
     message(`Applied to ${new Set([...assignments.map(item => item.registration), ...removals.map(item => item.assigned_registration)]).size} devotee(s) across ${tickets.length} ticket(s). Click Undo to remove these changes, or Save All Changes.`, feedback);
     return true;
   }
   byId('ticket-apply').addEventListener('click', () => {
-    if (byId('ticket-apply').dataset.applied === 'true') undoAppliedTicketMatches();
-    else applyTicketMatches();
+    const button = byId('ticket-apply');
+    if (button.dataset.ticketReady === 'true' && button.dataset.applied !== 'true') {
+      const applied = applyTicketMatches();
+      if (!applied && !bulkActionsReady()) return;
+    }
+    applyBulkActions();
+    syncBulkReviewButtons();
   });
+  byId('bulk-review-undo').addEventListener('click', () => {
+    if (!confirm('Undo all unsaved row changes, including bulk assignments, ticket matches and changes made directly in rows?')) return;
+    window.undoingAllRows = true;
+    try {
+      document.querySelectorAll('.data-row.changed[data-direct-row-change="true"] .row-undo').forEach(button => button.click());
+    } finally {
+      window.undoingAllRows = false;
+    }
+    if (bulkActionUndo && !undoBulkActions()) return;
+    undoAppliedTicketMatches();
+    syncBulkReviewButtons();
+  });
+  syncBulkReviewButtons();
 })();
 </script>
 {% endblock %}
