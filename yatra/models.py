@@ -19,6 +19,11 @@ class Yatra(models.Model):
     is_substitution_open = models.BooleanField(default=False) 
     is_cancellation_open = models.BooleanField(default=False)  # ✅ NEW
     close_yatra = models.BooleanField(default=False)
+    admin_pnr_refresh_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="Last common Bulk Edit refresh window for unlocked PNRs.",
+    )
     payment_account = models.ForeignKey(
         PaymentAccount, blank=True, null=True, on_delete=models.SET_NULL,
         related_name='yatras',

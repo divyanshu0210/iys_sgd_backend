@@ -26,10 +26,11 @@ from yatra_registration.models import (
     TicketPoolEntry,
     YatraRegistration,
 )
-from helpers.railkit import RailKitError, get_train_info
+from helpers.railkit import PNR_REFRESH_COOLDOWN, RailKitError, get_train_info, refresh_pnr_record
 from yatra_registration.train_ticket import group_ticket_segments, parse_ticket_document
 
 logger = logging.getLogger(__name__)
+ADMIN_PNR_REFRESH_COOLDOWN = timedelta(minutes=30)
 
 
 def _require_registration_change(request):
@@ -609,6 +610,8 @@ def list_saved_tickets(request, yatra_id):
         'partially_confirmed': partially_confirmed,
         'fully_confirmed': fully_confirmed,
         'partial_route_coverage': {journey_id: sorted(registration_ids) for journey_id, registration_ids in partial_route_coverage.items()},
+        'admin_pnr_refresh_at': yatra.admin_pnr_refresh_at.isoformat() if yatra.admin_pnr_refresh_at else None,
+        'admin_pnr_refresh_cooldown_seconds': int(ADMIN_PNR_REFRESH_COOLDOWN.total_seconds()),
     })
 
 
@@ -660,6 +663,57 @@ def delete_saved_ticket(request, yatra_id, ticket_id):
         pnr_records.delete()
         entry.delete()
     return JsonResponse({'deleted': True, 'passengers_unassigned': impact['passenger_assignments']})
+
+
+@require_POST
+def refresh_admin_pnrs(request, yatra_id):
+    """Refresh all unlocked PNRs during one shared admin refresh window."""
+    _require_registration_change(request)
+    now = timezone.now()
+    with transaction.atomic():
+        yatra = get_object_or_404(Yatra.objects.select_for_update(), pk=yatra_id)
+        if yatra.admin_pnr_refresh_at:
+            next_available = yatra.admin_pnr_refresh_at + ADMIN_PNR_REFRESH_COOLDOWN
+            if now < next_available:
+                return JsonResponse({
+                    'error': 'The common PNR refresh window is still active.',
+                    'admin_pnr_refresh_at': yatra.admin_pnr_refresh_at.isoformat(),
+                    'next_available_at': next_available.isoformat(),
+                }, status=429)
+        yatra.admin_pnr_refresh_at = now
+        yatra.save(update_fields=['admin_pnr_refresh_at'])
+
+    # The admin refresh applies to the whole Yatra, not only the journey
+    # currently visible in the bulk-edit screen.  A PNR is allowed once per
+    # journey, so the same railway PNR can have more than one local record;
+    # keep one representative record to ensure RailKit is called once per
+    # unique PNR number.
+    pnr_by_number = {}
+    for pnr_record in RailwayPNR.objects.filter(
+        journey__yatra=yatra,
+        status_locked=False,
+    ).order_by('pnr', 'id'):
+        pnr_by_number.setdefault(pnr_record.pnr, pnr_record)
+    pnrs = list(pnr_by_number.values())
+    refreshed, skipped, errors = [], [], []
+    for pnr_record in pnrs:
+        try:
+            refreshed_record = refresh_pnr_record(pnr_record, respect_cooldown=False)
+            if refreshed_record.last_checked_at and refreshed_record.last_checked_at >= now:
+                refreshed.append(pnr_record.pnr)
+            else:
+                skipped.append(pnr_record.pnr)
+        except RailKitError as exc:
+            errors.append({'pnr': pnr_record.pnr, 'message': str(exc)})
+
+    next_available = now + ADMIN_PNR_REFRESH_COOLDOWN
+    return JsonResponse({
+        'refreshed_pnrs': refreshed,
+        'skipped_pnrs': skipped,
+        'errors': errors,
+        'admin_pnr_refresh_at': now.isoformat(),
+        'next_available_at': next_available.isoformat(),
+    })
 
 
 @require_POST

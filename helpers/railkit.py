@@ -142,7 +142,7 @@ def get_train_info(train_number: str) -> dict[str, Any]:
     return cached.response
 
 
-def refresh_pnr_record(pnr_record):
+def refresh_pnr_record(pnr_record, respect_cooldown=True):
     """Refresh a stored RailwayPNR and its passenger statuses from RailKit.
 
     Ticket names and registration mappings are intentionally preserved because
@@ -158,7 +158,7 @@ def refresh_pnr_record(pnr_record):
         if pnr_record.status_locked:
             return pnr_record
         now = timezone.now()
-        if (
+        if respect_cooldown and (
             pnr_record.last_checked_at
             and now - pnr_record.last_checked_at < PNR_REFRESH_COOLDOWN
         ):
