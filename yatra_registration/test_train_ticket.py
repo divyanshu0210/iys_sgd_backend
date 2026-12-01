@@ -73,6 +73,24 @@ Start Date* 22-Jan-2027 Departure* N.A. Arrival* N.A.
 
 
 class TicketSegmentGroupingTests(SimpleTestCase):
+    def test_route_coverage_matches_name_only_station_labels(self):
+        from yatra_registration.ticket_admin_views import _route_station_position
+        route = [
+            {'stnCode': 'PUNE', 'stnName': 'PUNE JN'},
+            {'stnCode': 'BBS', 'stnName': 'BHUBANESWAR'},
+        ]
+        self.assertEqual(_route_station_position('PUNE JN', route), 0)
+        self.assertEqual(_route_station_position('BHUBANESWAR', route), 1)
+
+    def test_route_name_matching_does_not_conflate_station_codes(self):
+        from yatra_registration.ticket_admin_views import _route_station_position
+        route = [
+            {'stnCode': 'BBS', 'stnName': 'BHUBANESWAR'},
+            {'stnCode': 'BBSN', 'stnName': 'BHUBANESWAR NEW JN'},
+        ]
+        self.assertEqual(_route_station_position('BHUBANESWAR (BBS)', route), 0)
+        self.assertEqual(_route_station_position('BHUBANESWAR NEW JN (BBSN)', route), 1)
+
     def test_ticket_journey_warnings_check_train_route_and_run_date(self):
         from yatra_registration.ticket_admin_views import _ticket_journey_warnings
         journey = SimpleNamespace(mode_of_travel='Train', train_number='11019', from_location='Lonavala (LNL)', to_location='Bhubaneswar (BBS)', start_datetime=datetime(2027, 1, 22, 16, 30))

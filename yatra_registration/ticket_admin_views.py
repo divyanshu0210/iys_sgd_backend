@@ -46,6 +46,31 @@ def _station_code(value):
     return match.group(1).upper() if match else ''
 
 
+def _station_name(value):
+    """Normalize a station name without conflating distinct station codes."""
+    name = re.sub(r'\([^)]*\)', '', str(value or '')).upper()
+    name = re.sub(r'\b(?:JUNCTION|JN)\b', '', name)
+    return re.sub(r'[^A-Z0-9]+', ' ', name).strip()
+
+
+def _route_station_position(value, route):
+    code = _station_code(value)
+    if code:
+        for index, stop in enumerate(route):
+            stop_code = str(stop.get('stnCode') or stop.get('code') or '').upper()
+            if stop_code == code:
+                return index
+
+    name = _station_name(value)
+    if not name:
+        return None
+    for index, stop in enumerate(route):
+        stop_name = _station_name(stop.get('stnName') or stop.get('name'))
+        if stop_name == name:
+            return index
+    return None
+
+
 def _ticket_is_fully_confirmed(passengers):
     passengers = passengers or []
     return bool(passengers) and all(
@@ -420,20 +445,14 @@ def list_saved_tickets(request, yatra_id):
         route = journey_routes.get(journey.pk) if journey else None
         if not journey or not route:
             continue
-        positions = {
-            str(stop.get('stnCode') or stop.get('code') or '').upper(): index
-            for index, stop in enumerate(route)
-            if stop.get('stnCode') or stop.get('code')
-        }
-        journey_start = positions.get(_station_code(journey.from_location))
-        journey_end_code = _station_code(journey.to_location)
-        journey_end = positions.get(journey_end_code)
+        journey_start = _route_station_position(journey.from_location, route)
+        journey_end = _route_station_position(journey.to_location, route)
         if journey_start is None or journey_end is None or journey_start >= journey_end:
             continue
         intervals = []
         for pnr, from_location, to_location in segments:
-            start = positions.get(_station_code(from_location))
-            end = positions.get(_station_code(to_location))
+            start = _route_station_position(from_location, route)
+            end = _route_station_position(to_location, route)
             if start is not None and end is not None and start < end and end > journey_start and start < journey_end:
                 intervals.append((max(start, journey_start), min(end, journey_end), pnr))
         # An earlier boarding ticket may cover the journey origin (for example

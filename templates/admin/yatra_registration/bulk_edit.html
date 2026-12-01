@@ -2269,6 +2269,25 @@ document.getElementById('bulkForm').addEventListener('submit', function () {
         select.dataset.optionsReady = 'true';
       };
       select.addEventListener('focus', () => select._ensureTicketOptions());
+      select._typeaheadBuffer = '';
+      select._typeaheadTimer = null;
+      select.addEventListener('keydown', event => {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return;
+        select._ensureTicketOptions();
+        event.preventDefault();
+        select._typeaheadBuffer += event.key;
+        clearTimeout(select._typeaheadTimer);
+        select._typeaheadTimer = setTimeout(() => { select._typeaheadBuffer = ''; }, 1500);
+        const query = select._typeaheadBuffer.trim().toLocaleLowerCase();
+        if (!query) return;
+        const options = Array.from(select.options).filter(option => option.value);
+        const match = options.find(option => option.textContent.trim().toLocaleLowerCase().startsWith(query))
+          || options.find(option => option.textContent.trim().toLocaleLowerCase().includes(query));
+        if (match && select.value !== match.value) {
+          select.value = match.value;
+          select.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+      });
       const matchStatus = document.createElement('span'); matchStatus.className = 'ticket-match-status';
       const updateMatchStatus = () => {
         const saved = passenger.already_assigned && (select.value === passenger.assigned_registration || (!select.value && select.dataset.userChanged !== 'true'));
