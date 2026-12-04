@@ -253,7 +253,7 @@ class YatraRegistrationAdmin(ActiveYatraAdminMixin, admin.ModelAdmin):
     # list_per_page = 25            
     # show_full_result_count = False
 
-    readonly_fields = ('total_amount_display', 'paid_amount_display', 'installments_status')
+    readonly_fields = ('phase', 'total_amount_display', 'paid_amount_display', 'installments_status')
     exclude = ('is_complimentary',)
 
     def has_change_permission(self, request, obj=None):

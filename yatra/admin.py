@@ -21,10 +21,28 @@ class YatraFormFieldInline(nested_admin.NestedTabularInline):
     form = YatraFormFieldForm
 
 
-class YatraInstallmentInline(nested_admin.NestedTabularInline):
+class ProtectedInstallmentInlineMixin:
+    template = 'admin/yatra/protected_tabular.html'
+    readonly_fields = ('locked_notice',)
+    fields = ['locked_notice', 'label', 'amount', 'order', 'start_date', 'end_date']
+    formset = ProtectedInstallmentFormSet
+    form = PhaseInstallmentForm
+
+    @admin.display(description='Lock status')
+    def locked_notice(self, obj):
+        if not installment_is_locked(obj):
+            return ''
+
+        return format_html(
+            '<span style="margin-left:8px; color:#b45309; '
+            'font-weight:600;">🔒 Locked —The details cannot be changed since this installment is linked to a registration.</span>'
+        )
+
+
+class YatraInstallmentInline(ProtectedInstallmentInlineMixin, nested_admin.NestedTabularInline):
     model = YatraInstallment
     extra = 0
-    fields = ['label', 'amount', 'order', 'start_date', 'end_date']
+    can_delete = True
     verbose_name = "Legacy installment (no phase)"
     verbose_name_plural = "Legacy installments (no phase)"
 
@@ -32,17 +50,18 @@ class YatraInstallmentInline(nested_admin.NestedTabularInline):
         return super().get_queryset(request).filter(phase__isnull=True)
 
 
-class PhaseInstallmentInline(nested_admin.NestedTabularInline):
+class PhaseInstallmentInline(ProtectedInstallmentInlineMixin, nested_admin.NestedTabularInline):
     model = YatraInstallment
     extra = 0
     fk_name = "phase"
-    fields = ['label', 'amount', 'order', 'start_date', 'end_date']
-    form = PhaseInstallmentForm
+    can_delete = True
 
 
 class RegistrationPhaseInline(nested_admin.NestedStackedInline):
     model = RegistrationPhase
     extra = 0
+    can_delete = True
+    formset = ProtectedPhaseFormSet
     fields = ['name']
     inlines = [PhaseInstallmentInline]
 
