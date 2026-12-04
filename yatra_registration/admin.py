@@ -1,7 +1,7 @@
 import re
 
 from django.contrib import admin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.admin import RelatedOnlyFieldListFilter
 from userProfile.admin_utils import export_as_excel, format_profile_name
 from .models import *
@@ -17,6 +17,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import conditional_escape, format_html, format_html_join
 from django.db.models import OuterRef, Prefetch, Q, Subquery
+from django.db import transaction
 from userProfile.models import Bace
 from django.contrib.admin import SimpleListFilter
 from yatra.admin_utils import ActiveYatraAdminMixin
@@ -210,6 +211,154 @@ class RegistrationAccommodationInline(admin.TabularInline):
 class RegistrationJourneyInline(admin.TabularInline):
     model = RegistrationJourney
     extra = 0
+
+
+class RegistrationInstallmentRelinkForm(forms.ModelForm):
+    """Safely move a registration-installment record to another phase."""
+
+    target_phase = forms.ModelChoiceField(
+        queryset=RegistrationPhase.objects.none(),
+        required=False,
+        empty_label='Legacy / no phase',
+        label='Registration phase',
+        help_text='The registration and installment are updated together.',
+    )
+
+    class Meta:
+        model = YatraRegistrationInstallment
+        fields = ['registration', 'target_phase', 'installment']
+        help_texts = {
+            'installment': 'Must belong to the selected phase and the registration\'s yatra.',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        registration = getattr(self.instance, 'registration', None)
+        if not registration or not registration.pk:
+            return
+
+        registration = YatraRegistration.objects.select_related('phase', 'yatra').get(pk=registration.pk)
+        self.registration = registration
+        self.fields['registration'].queryset = YatraRegistration.objects.filter(pk=registration.pk)
+        self.fields['registration'].disabled = True
+
+        phases = RegistrationPhase.objects.filter(yatra_id=registration.yatra_id).order_by('id')
+        self.fields['target_phase'].queryset = phases
+        self.initial['target_phase'] = registration.phase_id
+
+        # Show all installments for this yatra so an admin can select the
+        # target phase and target installment in one form submission. The
+        # clean() method enforces that the two selections match.
+        self.fields['installment'].queryset = YatraInstallment.objects.filter(
+            yatra_id=registration.yatra_id,
+        ).order_by('phase_id', 'order', 'id')
+        self.fields['installment'].label_from_instance = lambda item: (
+            f"{item.phase.name if item.phase_id else 'Legacy / no phase'} — "
+            f"{item.label} (₹{item.amount})"
+        )
+
+        self.fields['installment'].initial = self.instance.installment_id
+
+    def clean(self):
+        cleaned = super().clean()
+        registration = getattr(self, 'registration', None)
+        phase = cleaned.get('target_phase')
+        installment = cleaned.get('installment')
+
+        if not registration or not installment:
+            return cleaned
+
+        if installment.yatra_id != registration.yatra_id:
+            raise ValidationError('The installment must belong to the registration\'s yatra.')
+
+        if installment.phase_id != (phase.pk if phase else None):
+            raise ValidationError('The selected installment does not belong to the selected phase.')
+
+        duplicate = YatraRegistrationInstallment.objects.filter(
+            registration_id=registration.pk,
+            installment_id=installment.pk,
+        ).exclude(pk=self.instance.pk)
+        if duplicate.exists():
+            raise ValidationError('This registration already has a record for that installment.')
+
+        return cleaned
+
+    def save(self, commit=True):
+        obj = super().save(commit=False)
+        phase = self.cleaned_data['target_phase']
+
+        if commit:
+            with transaction.atomic():
+                registration = YatraRegistration.objects.select_for_update().get(
+                    pk=self.registration.pk,
+                )
+                registration.phase = phase
+                registration.save(update_fields=['phase', 'updated_at'])
+
+                obj.registration = registration
+                obj.installment = self.cleaned_data['installment']
+                obj.save(update_fields=['registration', 'installment'])
+
+        return obj
+
+
+@admin.register(YatraRegistrationInstallment)
+class YatraRegistrationInstallmentAdmin(ActiveYatraAdminMixin, admin.ModelAdmin):
+    """Admin tool for moving a registration's installment between price phases."""
+
+    admin_yatra_lookup = 'registration__yatra'
+    form = RegistrationInstallmentRelinkForm
+    list_display = (
+        'registration_display',
+        'current_phase_display',
+        'installment_display',
+        'payment_display',
+        'is_paid',
+    )
+    list_filter = ('is_paid', 'payment__status', 'installment__phase')
+    search_fields = (
+        'registration__registered_for__first_name',
+        'registration__registered_for__last_name',
+        'registration__registered_for__initiated_name',
+        'registration__yatra__title',
+        'installment__label',
+        'payment__transaction_id',
+    )
+    list_select_related = (
+        'registration__yatra',
+        'registration__phase',
+        'registration__registered_for',
+        'installment__phase',
+        'payment',
+    )
+    fields = ('registration', 'target_phase', 'installment', 'payment_readonly', 'is_paid')
+    readonly_fields = ('payment_readonly', 'is_paid')
+
+    @admin.display(description='Registration')
+    def registration_display(self, obj):
+        return f'{obj.registration.registered_for} — {obj.registration.yatra.title}'
+
+    @admin.display(description='Current phase')
+    def current_phase_display(self, obj):
+        return obj.registration.phase.name if obj.registration.phase_id else 'Legacy / no phase'
+
+    @admin.display(description='Installment')
+    def installment_display(self, obj):
+        return f'{obj.installment.label} (₹{obj.installment.amount})'
+
+    @admin.display(description='Payment')
+    def payment_display(self, obj):
+        if not obj.payment_id:
+            return 'No payment linked'
+        return f'₹{obj.payment.total_amount} — {obj.payment.status}'
+
+    @admin.display(description='Payment (unchanged)')
+    def payment_readonly(self, obj):
+        return self.payment_display(obj)
+
+    def has_add_permission(self, request):
+        return False
 
 # class RegistrationCustomFieldValueInline(admin.TabularInline):
     # model = RegistrationCustomFieldValue
