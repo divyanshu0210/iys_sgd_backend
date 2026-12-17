@@ -92,9 +92,12 @@ def installment_is_locked(installment):
 
 
 class PhaseInstallmentForm(forms.ModelForm):
-    """Configure installments while preserving historical pricing."""
+    """Configure installments while preserving historical payment details."""
 
-    LOCKED_FIELDS = ('label', 'amount', 'order', 'start_date', 'end_date')
+    # Once a registration references an installment, its identity, amount,
+    # and ordering must remain stable. Dates are intentionally left editable
+    # because the payment window may need to be adjusted operationally.
+    LOCKED_FIELDS = ('label', 'amount', 'order', 'start_date')
 
     class Meta:
         model = YatraInstallment

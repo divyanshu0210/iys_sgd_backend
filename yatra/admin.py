@@ -35,7 +35,7 @@ class ProtectedInstallmentInlineMixin:
 
         return format_html(
             '<span style="margin-left:8px; color:#b45309; '
-            'font-weight:600;">🔒 Locked —The details cannot be changed since this installment is linked to a registration.</span>'
+            'font-weight:600;">🔒 Linked to a registration — label, amount, and order are locked; end dates can still be updated.</span>'
         )
 
 
